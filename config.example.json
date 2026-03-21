@@ -1,0 +1,13 @@
+{
+  "targetTime": "2026-04-20T01:00:00.000Z",
+  "userId": "your_topik_id",
+  "userPwd": "your_password",
+  "engName": "YOUR NAME",
+  "examType": "II",
+  "earlyMs": 100,
+  "preferredCenters": [],
+  "userLocation": {
+    "lat": 37.5665,
+    "lng": 126.9780
+  }
+}

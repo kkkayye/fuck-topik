@@ -1,0 +1,10 @@
+node_modules/
+config.json
+accounts.json
+*.log
+server.log
+recordings/
+flow_screenshots/
+*.mp4
+*.png
+!public/**/*.png

@@ -1,0 +1,11 @@
+[
+  {
+    "userId": "your_topik_id",
+    "userPwd": "your_password",
+    "engName": "YOUR NAME",
+    "examType": "II",
+    "preferredCenters": [],
+    "lat": 37.5665,
+    "lng": 126.9780
+  }
+]

@@ -1,0 +1,1472 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TOPIK Bot — 抢考位控制面板</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg-primary: #0a0e17;
+            --bg-secondary: #111827;
+            --bg-card: #1a2235;
+            --bg-input: #0f1629;
+            --border: #2a3550;
+            --border-focus: #3b82f6;
+            --text-primary: #e2e8f0;
+            --text-secondary: #94a3b8;
+            --text-muted: #64748b;
+            --accent: #3b82f6;
+            --accent-hover: #2563eb;
+            --success: #10b981;
+            --warning: #f59e0b;
+            --danger: #ef4444;
+            --purple: #8b5cf6;
+            --gradient-1: linear-gradient(135deg, #3b82f6, #8b5cf6);
+            --gradient-2: linear-gradient(135deg, #10b981, #3b82f6);
+            --shadow: 0 4px 24px rgba(0,0,0,0.3);
+            --radius: 12px;
+        }
+
+        * { margin:0; padding:0; box-sizing:border-box; }
+
+        body {
+            font-family: 'Inter', -apple-system, sans-serif;
+            background: var(--bg-primary);
+            color: var(--text-primary);
+            min-height: 100vh;
+        }
+
+        /* ─── Header ─── */
+        .header {
+            background: var(--bg-secondary);
+            border-bottom: 1px solid var(--border);
+            padding: 16px 32px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            position: sticky;
+            top: 0;
+            z-index: 100;
+            backdrop-filter: blur(12px);
+        }
+        .header-left {
+            display: flex;
+            align-items: center;
+            gap: 16px;
+        }
+        .logo {
+            width: 40px; height: 40px;
+            background: var(--gradient-1);
+            border-radius: 10px;
+            display: flex; align-items: center; justify-content: center;
+            font-weight: 700; font-size: 18px; color: #fff;
+        }
+        .header h1 {
+            font-size: 20px;
+            font-weight: 600;
+            background: var(--gradient-1);
+            background-clip: text;
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+        .header h1 span { font-weight: 300; }
+
+        /* Status badge */
+        .status-badge {
+            display: flex; align-items: center; gap: 8px;
+            padding: 6px 16px;
+            border-radius: 20px;
+            font-size: 13px;
+            font-weight: 500;
+            border: 1px solid var(--border);
+            background: var(--bg-card);
+        }
+        .status-dot {
+            width: 8px; height: 8px;
+            border-radius: 50%;
+            background: var(--text-muted);
+        }
+        .status-badge.idle .status-dot { background: var(--text-muted); }
+        .status-badge.waiting .status-dot { background: var(--warning); animation: pulse 1.5s infinite; }
+        .status-badge.running .status-dot { background: var(--accent); animation: pulse 1s infinite; }
+        .status-badge.success .status-dot { background: var(--success); }
+        .status-badge.error .status-dot { background: var(--danger); }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; transform: scale(1); }
+            50% { opacity: 0.5; transform: scale(1.3); }
+        }
+
+        /* ─── Layout ─── */
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 24px;
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 24px;
+        }
+
+        /* ─── Cards ─── */
+        .card {
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            overflow: hidden;
+        }
+        .card-header {
+            padding: 16px 20px;
+            border-bottom: 1px solid var(--border);
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            font-weight: 600;
+            font-size: 14px;
+        }
+        .card-header .icon {
+            width: 28px; height: 28px;
+            border-radius: 8px;
+            display: flex; align-items: center; justify-content: center;
+            font-size: 14px;
+        }
+        .card-body { padding: 20px; }
+
+        /* ─── Form Elements ─── */
+        .form-group {
+            margin-bottom: 16px;
+        }
+        .form-group label {
+            display: block;
+            font-size: 12px;
+            font-weight: 500;
+            color: var(--text-secondary);
+            margin-bottom: 6px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+        .form-group input,
+        .form-group select {
+            width: 100%;
+            padding: 10px 14px;
+            background: var(--bg-input);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            color: var(--text-primary);
+            font-family: inherit;
+            font-size: 14px;
+            transition: border-color 0.2s, box-shadow 0.2s;
+            outline: none;
+        }
+        .form-group input:focus,
+        .form-group select:focus {
+            border-color: var(--accent);
+            box-shadow: 0 0 0 3px rgba(59,130,246,0.15);
+        }
+        .form-group input::placeholder { color: var(--text-muted); }
+        .form-row {
+            display: grid; grid-template-columns: 1fr 1fr; gap: 12px;
+        }
+
+        /* ─── Buttons ─── */
+        .btn-group {
+            display: flex; gap: 12px; margin-top: 20px;
+        }
+        .btn {
+            flex: 1;
+            padding: 12px 20px;
+            border: none;
+            border-radius: 8px;
+            font-family: inherit;
+            font-size: 14px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+        }
+        .btn:hover { transform: translateY(-1px); }
+        .btn:active { transform: translateY(0); }
+
+        .btn-primary {
+            background: var(--gradient-1);
+            color: #fff;
+            box-shadow: 0 4px 12px rgba(59,130,246,0.3);
+        }
+        .btn-primary:hover { box-shadow: 0 6px 20px rgba(59,130,246,0.4); }
+        .btn-primary:disabled {
+            opacity: 0.5; cursor: not-allowed; transform: none;
+        }
+
+        .btn-success {
+            background: var(--gradient-2);
+            color: #fff;
+            box-shadow: 0 4px 12px rgba(16,185,129,0.3);
+        }
+        .btn-danger {
+            background: var(--danger);
+            color: #fff;
+        }
+        .btn-outline {
+            background: transparent;
+            color: var(--text-secondary);
+            border: 1px solid var(--border);
+        }
+        .btn-outline:hover { border-color: var(--accent); color: var(--accent); }
+
+        /* ─── Progress Steps ─── */
+        .steps {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            padding: 20px;
+        }
+        .step {
+            flex: 1;
+            text-align: center;
+        }
+        .step-dot {
+            width: 32px; height: 32px;
+            border-radius: 50%;
+            background: var(--bg-input);
+            border: 2px solid var(--border);
+            display: flex; align-items: center; justify-content: center;
+            margin: 0 auto 6px;
+            font-size: 12px;
+            font-weight: 600;
+            color: var(--text-muted);
+            transition: all 0.3s;
+        }
+        .step.active .step-dot {
+            border-color: var(--accent);
+            background: rgba(59,130,246,0.15);
+            color: var(--accent);
+            animation: pulse 1.5s infinite;
+        }
+        .step.done .step-dot {
+            border-color: var(--success);
+            background: var(--success);
+            color: #fff;
+        }
+        .step-label {
+            font-size: 10px;
+            color: var(--text-muted);
+            font-weight: 500;
+        }
+        .step.active .step-label { color: var(--accent); }
+        .step.done .step-label { color: var(--success); }
+
+        .step-line {
+            flex: 0 0 auto;
+            width: 24px;
+            height: 2px;
+            background: var(--border);
+            margin-bottom: 18px;
+        }
+        .step-line.done { background: var(--success); }
+
+        /* ─── Log Terminal ─── */
+        .log-area {
+            grid-column: 1 / -1;
+        }
+        @media (min-width: 1024px) {
+            .log-area {
+                grid-column: span 1;
+            }
+        }
+        .log-terminal {
+            background: #030509;
+            padding: 16px;
+            height: 380px;
+            overflow-y: auto;
+            font-family: 'JetBrains Mono', Consolas, monospace;
+            font-size: 11px;
+            line-height: 1.6;
+            color: #a1a1aa;
+            scroll-behavior: smooth;
+        }
+        .log-terminal::-webkit-scrollbar {
+            width: 8px;
+        }
+        .log-terminal::-webkit-scrollbar-track {
+            background: rgba(0,0,0,0.2);
+        }
+        .log-terminal::-webkit-scrollbar-thumb {
+            background: #27272a;
+            border-radius: 4px;
+        }
+        .log-terminal::-webkit-scrollbar-thumb:hover {
+            background: #3f3f46;
+        }
+        .log-line {
+            padding: 3px 6px;
+            border-radius: 4px;
+            white-space: pre-wrap;
+            word-break: break-all;
+            transition: background 0.2s;
+        }
+        .log-line:hover {
+            background: rgba(255,255,255,0.03);
+        }
+        .log-line.error { color: #f87171; }
+        .log-line.success { color: #34d399; }
+        .log-line.info { color: #60a5fa; }
+        .log-line.warn { color: #fbbf24; }
+        .log-line.req { color: #fb923c; } /* specific for requests */
+        
+        .log-details {
+            margin-top: 4px;
+            background: #09090b;
+            border-radius: 6px;
+            border: 1px solid #27272a;
+            border-left: 3px solid #fb923c;
+            overflow: hidden;
+        }
+        .log-details summary {
+            padding: 6px 12px;
+            cursor: pointer;
+            font-size: 11px;
+            color: #d4d4d8;
+            user-select: none;
+            background: #18181b;
+            font-weight: 500;
+        }
+        .log-details summary:hover {
+            color: #fff;
+            background: #27272a;
+        }
+        .log-details pre {
+            padding: 12px;
+            margin: 0;
+            font-size: 10px;
+            color: #94a3b8;
+            overflow-x: auto;
+            border-top: 1px solid #27272a;
+            background: #09090b;
+        }
+
+        /* ─── Status Detail ─── */
+        .status-detail {
+            padding: 16px 20px;
+            background: rgba(59,130,246,0.05);
+            border-top: 1px solid var(--border);
+            font-size: 13px;
+            color: var(--text-secondary);
+            min-height: 52px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .status-detail .spinner {
+            width: 16px; height: 16px;
+            border: 2px solid var(--border);
+            border-top-color: var(--accent);
+            border-radius: 50%;
+            animation: spin 0.8s linear infinite;
+        }
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        /* ─── Toast ─── */
+        .toast {
+            position: fixed;
+            bottom: 24px;
+            right: 24px;
+            padding: 12px 20px;
+            border-radius: 8px;
+            font-size: 13px;
+            font-weight: 500;
+            color: #fff;
+            z-index: 1000;
+            transform: translateY(100px);
+            opacity: 0;
+            transition: all 0.3s ease;
+        }
+        .toast.show {
+            transform: translateY(0);
+            opacity: 1;
+        }
+        .toast.success { background: var(--success); }
+        .toast.error { background: var(--danger); }
+
+        /* ─── Report Card ─── */
+        .report-overlay {
+            display: none;
+            position: fixed;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(0,0,0,0.6);
+            backdrop-filter: blur(6px);
+            z-index: 500;
+            align-items: center;
+            justify-content: center;
+        }
+        .report-overlay.show { display: flex; }
+        .report-card {
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: 16px;
+            width: 420px;
+            max-width: 92vw;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.5);
+            animation: reportSlideIn 0.4s ease;
+            overflow: hidden;
+        }
+        @keyframes reportSlideIn {
+            from { opacity: 0; transform: translateY(30px) scale(0.95); }
+            to { opacity: 1; transform: translateY(0) scale(1); }
+        }
+        .report-header {
+            background: var(--gradient-2);
+            padding: 24px;
+            text-align: center;
+        }
+        .report-header h2 {
+            font-size: 20px;
+            font-weight: 700;
+            color: #fff;
+            margin-bottom: 4px;
+        }
+        .report-header .report-subtitle {
+            font-size: 12px;
+            color: rgba(255,255,255,0.8);
+        }
+        .report-body { padding: 20px; }
+        .report-stat {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 14px 16px;
+            background: var(--bg-input);
+            border-radius: 10px;
+            margin-bottom: 10px;
+            border: 1px solid var(--border);
+        }
+        .report-stat .stat-label {
+            font-size: 13px;
+            color: var(--text-secondary);
+            display: flex; align-items: center; gap: 8px;
+        }
+        .report-stat .stat-value {
+            font-size: 18px;
+            font-weight: 700;
+            color: var(--text-primary);
+        }
+        .report-stat .stat-value.highlight {
+            background: var(--gradient-1);
+            background-clip: text;
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+        .report-rank-history {
+            margin-top: 12px;
+            padding: 12px 16px;
+            background: var(--bg-input);
+            border-radius: 10px;
+            border: 1px solid var(--border);
+        }
+        .report-rank-history h4 {
+            font-size: 12px;
+            color: var(--text-secondary);
+            margin-bottom: 8px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+        .rank-timeline {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 11px;
+            color: var(--text-muted);
+            line-height: 1.8;
+            max-height: 120px;
+            overflow-y: auto;
+        }
+        .rank-timeline .rank-entry { display: flex; justify-content: space-between; }
+        .rank-timeline .rank-entry .rank-num { color: var(--accent); font-weight: 600; }
+        .report-footer {
+            padding: 16px 20px;
+            border-top: 1px solid var(--border);
+            text-align: center;
+        }
+        .report-footer .btn { width: 100%; }
+        .toast.info { background: var(--accent); }
+
+        /* ─── Responsive ─── */
+        @media (max-width: 768px) {
+            .container {
+                grid-template-columns: 1fr;
+                padding: 16px;
+            }
+            .log-area { grid-column: 1; }
+            .header { padding: 12px 16px; }
+        }
+    </style>
+</head>
+<body>
+
+<!-- Header -->
+<div class="header">
+    <div class="header-left">
+        <div class="logo">T</div>
+        <h1>TOPIK Bot <span>抢考位控制面板</span></h1>
+    </div>
+    <div class="header-right" style="display:flex; align-items:center; gap:16px;">
+        <div class="status-badge idle" id="globalStatus">
+            <div class="status-dot"></div>
+            <span id="globalStatusText">待命中</span>
+        </div>
+        <button class="btn btn-danger" style="padding: 6px 12px; font-size: 12px; flex: none; height: 32px;" onclick="refreshAndStop()" title="终止所有排队任务并刷新页面">
+            🔄 强制刷新
+        </button>
+    </div>
+</div>
+
+<!-- Main Content -->
+<div class="container">
+
+    <!-- Config Card -->
+    <div class="card">
+        <div class="card-header">
+            <div class="icon" style="background:rgba(59,130,246,0.15);color:var(--accent)">⚙</div>
+            配置设置
+        </div>
+        <div class="card-body">
+            <div class="form-group">
+                <label>目标时间 (定时执行)</label>
+                <input type="datetime-local" id="targetTime" step="1">
+            </div>
+
+            <div class="form-group">
+                <label>TOPIK 账号</label>
+                <input type="text" id="userId" placeholder="留空则只排队到登录页">
+            </div>
+            <div class="form-group">
+                <label>TOPIK 密码</label>
+                <input type="password" id="userPwd" placeholder="留空则只排队到登录页">
+            </div>
+            <div class="form-group">
+                <label>英文姓名 (与护照一致)</label>
+                <input type="text" id="engName" placeholder="如: CAI KERUI">
+            </div>
+            <div class="form-group">
+                <label>考试类型</label>
+                <select id="examType">
+                    <option value="II">TOPIK II</option>
+                    <option value="I">TOPIK I</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label>⚡ 预点击提前量 (ms) <span style="color:var(--text-muted);font-weight:400;font-size:12px">— 双触发: 预点击提前 + 正常精准点击，两次机会</span></label>
+                <div style="display:flex;align-items:center;gap:8px">
+                    <input type="number" id="earlyMs" min="0" max="5000" step="50" value="100" style="width:100px;text-align:center" placeholder="100">
+                    <span style="color:var(--text-muted);font-size:13px">ms</span>
+                    <div style="display:flex;gap:4px;margin-left:8px">
+                        <button type="button" class="btn" style="padding:4px 10px;font-size:12px;min-width:auto;background:var(--bg-input);border:1px solid var(--border)" onclick="document.getElementById('earlyMs').value=0">0</button>
+                        <button type="button" class="btn" style="padding:4px 10px;font-size:12px;min-width:auto;background:var(--bg-input);border:1px solid var(--border)" onclick="document.getElementById('earlyMs').value=200">200</button>
+                        <button type="button" class="btn" style="padding:4px 10px;font-size:12px;min-width:auto;background:var(--bg-input);border:1px solid var(--border)" onclick="document.getElementById('earlyMs').value=500">500</button>
+                        <button type="button" class="btn" style="padding:4px 10px;font-size:12px;min-width:auto;background:var(--bg-input);border:1px solid var(--border)" onclick="document.getElementById('earlyMs').value=1000">1s</button>
+                        <button type="button" class="btn" style="padding:4px 10px;font-size:12px;min-width:auto;background:var(--bg-input);border:1px solid var(--border)" onclick="document.getElementById('earlyMs').value=2000">2s</button>
+                        <button type="button" class="btn" style="padding:4px 10px;font-size:12px;min-width:auto;background:var(--bg-input);border:1px solid var(--border)" onclick="document.getElementById('earlyMs').value=3000">3s</button>
+                    </div>
+                </div>
+            </div>
+            <div class="form-group">
+                <label>目标考场 (每行一个，按优先级排列) <span style="font-size:11px;color:var(--text-muted)">— 设置位置后自动按距离选择</span></label>
+                <textarea id="preferredCenters" rows="3" style="background:var(--bg-input);border:1px solid var(--border);border-radius:8px;color:var(--text-primary);padding:10px 14px;font-size:13px;font-family:inherit;width:100%;resize:vertical;" placeholder="전남대학교(용봉캠퍼스)&#10;동신대학교&#10;목포대학교(도림)"></textarea>
+            </div>
+
+            <div class="form-group">
+                <label>📍 我的位置 <span style="font-size:11px;color:var(--text-muted)">— 点击地图设置位置，自动抢最近考场</span></label>
+                <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">
+                    <input type="number" id="userLat" step="0.0001" placeholder="纬度" style="width:120px;background:var(--bg-input);border:1px solid var(--border);border-radius:8px;color:var(--text-primary);padding:6px 10px;font-size:12px">
+                    <input type="number" id="userLng" step="0.0001" placeholder="经度" style="width:120px;background:var(--bg-input);border:1px solid var(--border);border-radius:8px;color:var(--text-primary);padding:6px 10px;font-size:12px">
+                    <button type="button" class="btn" style="padding:5px 12px;font-size:12px;min-width:auto;background:var(--accent);color:#fff" onclick="useMyLocation()">📡 定位</button>
+                    <button type="button" class="btn" style="padding:5px 12px;font-size:12px;min-width:auto;background:var(--bg-input);border:1px solid var(--border)" onclick="clearLocation()">清除</button>
+                </div>
+                <div id="mapContainer" style="width:100%;height:300px;border-radius:8px;overflow:hidden;border:1px solid var(--border);background:var(--bg-input)"></div>
+            </div>
+
+            <div class="btn-group">
+                <button class="btn btn-primary" onclick="saveConfig()">💾 保存配置</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Control & Status Card -->
+    <div class="card">
+        <div class="card-header">
+            <div class="icon" style="background:rgba(16,185,129,0.15);color:var(--success)">🎯</div>
+            运行控制
+        </div>
+
+        <div class="steps" id="stepsContainer">
+            <div class="step" data-step="1">
+                <div class="step-dot">1</div>
+                <div class="step-label">打开浏览器</div>
+            </div>
+            <div class="step-line"></div>
+            <div class="step" data-step="2">
+                <div class="step-dot">2</div>
+                <div class="step-label">安全验证</div>
+            </div>
+            <div class="step-line"></div>
+            <div class="step" data-step="3">
+                <div class="step-dot">3</div>
+                <div class="step-label">倒计时等待</div>
+            </div>
+            <div class="step-line"></div>
+            <div class="step" data-step="4">
+                <div class="step-dot">4</div>
+                <div class="step-label">排队进入</div>
+            </div>
+        </div>
+
+        <div class="status-detail" id="statusDetail">
+            <span>准备就绪。请配置后点击"定时启动"。</span>
+        </div>
+
+        <div class="card-body">
+            <div class="btn-group">
+                <button class="btn btn-success" id="btnStart" onclick="startBot()">🚀 定时启动</button>
+                <button class="btn btn-primary" id="btnNow" onclick="startNow()">⚡ 立即执行</button>
+                <button class="btn btn-danger" id="btnStop" onclick="refreshAndStop()" style="display:none">🔄 停止并刷新</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Log Card -->
+    <div class="card log-area">
+        <div class="card-header">
+            <div class="icon" style="background:rgba(139,92,246,0.15);color:var(--purple)">📋</div>
+            实时日志
+            <div style="flex:1"></div>
+            <button class="btn btn-outline" style="flex:0;padding:6px 12px;font-size:11px" onclick="clearLogs('logTerminal')">清空</button>
+        </div>
+        <div class="log-terminal" id="logTerminal">
+            <div class="log-line info">系统就绪。等待操作指令...</div>
+        </div>
+    </div>
+
+    <!-- Network Request Card -->
+    <div class="card log-area">
+        <div class="card-header">
+            <div class="icon" style="background:rgba(234,88,12,0.15);color:#ea580c">📡</div>
+            请求监控
+            <div style="flex:1"></div>
+            <button class="btn btn-outline" style="flex:0;padding:6px 12px;font-size:11px" onclick="clearLogs('reqTerminal')">清空</button>
+        </div>
+        <div class="log-terminal" id="reqTerminal">
+            <div class="log-line info">底层网络监控已就绪...</div>
+        </div>
+    </div>
+
+    <!-- Live View & Recording Card -->
+    <div class="card" style="grid-column: 1 / -1" id="liveViewCard">
+        <div class="card-header">
+            <div class="icon" style="background:rgba(139,92,246,0.15);color:var(--purple)">📹</div>
+            <span id="liveViewTitle">浏览器实时画面</span>
+            <div style="flex:1"></div>
+            <select id="recordingSelect" style="background:var(--bg-input);border:1px solid var(--border);border-radius:6px;color:var(--text-primary);padding:4px 8px;font-size:11px;display:none" onchange="playRecording(this.value)">
+                <option value="">选择历史录屏...</option>
+            </select>
+        </div>
+        <div class="card-body" style="padding:12px;text-align:center;background:#030509">
+            <!-- Live screenshot -->
+            <img id="liveScreenshot" style="max-width:100%;border-radius:8px;display:none;border:1px solid var(--border)" alt="实时画面">
+            <!-- Video player -->
+            <video id="recordingPlayer" controls style="max-width:100%;border-radius:8px;display:none;border:1px solid var(--border)"></video>
+            <!-- Placeholder -->
+            <div id="liveViewPlaceholder" style="padding:40px;color:var(--text-muted);font-size:13px">
+                启动 Bot 后将在此显示浏览器实时画面
+            </div>
+        </div>
+    </div>
+
+</div>
+<div class="report-overlay" id="reportOverlay" onclick="if(event.target===this)this.classList.remove('show')">
+    <div class="report-card">
+        <div class="report-header">
+            <h2>🎉 抢考位汇报</h2>
+            <div class="report-subtitle" id="reportTimestamp"></div>
+        </div>
+        <div class="report-body">
+            <div class="report-stat">
+                <div class="stat-label">⏱️ 总用时</div>
+                <div class="stat-value highlight" id="reportTime">—</div>
+            </div>
+            <div class="report-stat">
+                <div class="stat-label">🏁 初始排名</div>
+                <div class="stat-value" id="reportInitRank">—</div>
+            </div>
+            <div class="report-stat" id="reportFinalRankRow" style="display:none">
+                <div class="stat-label">📉 最终排名</div>
+                <div class="stat-value" id="reportFinalRank">—</div>
+            </div>
+            <div class="report-rank-history" id="reportHistorySection" style="display:none">
+                <h4>📈 排名变化记录</h4>
+                <div class="rank-timeline" id="reportRankTimeline"></div>
+            </div>
+        </div>
+        <div class="report-footer">
+            <button class="btn btn-success" onclick="document.getElementById('reportOverlay').classList.remove('show')">👍 收到，去登录！</button>
+        </div>
+    </div>
+</div>
+
+<!-- Toast -->
+<div class="toast" id="toast"></div>
+
+<script>
+// ─── State ───
+let ws = null;
+let examCenters = {};
+
+// ─── Init ───
+document.addEventListener('DOMContentLoaded', async () => {
+    await loadConfig();
+    await loadRecordings();
+    connectWebSocket();
+});
+
+// ─── WebSocket ───
+function connectWebSocket() {
+    const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+    ws = new WebSocket(`${proto}://${location.host}`);
+
+    ws.onmessage = (event) => {
+        const msg = JSON.parse(event.data);
+        if (msg.type === 'log') {
+            appendLog('logTerminal', msg.data);
+        } else if (msg.type === 'req_log') {
+            appendLog('reqTerminal', msg.data);
+        } else if (msg.type === 'status') {
+            updateStatus(msg.data);
+        } else if (msg.type === 'report') {
+            showReport(msg.data);
+        } else if (msg.type === 'seats') {
+            showSeats(msg.data);
+        } else if (msg.type === 'screenshot') {
+            showLiveScreenshot(msg.data);
+        } else if (msg.type === 'recording') {
+            onRecordingReady(msg.data);
+        }
+    };
+
+    ws.onclose = () => {
+        appendLog('logTerminal', '[系统] WebSocket 断开，3秒后重连...');
+        setTimeout(connectWebSocket, 3000);
+    };
+}
+
+
+
+// ─── Config ───
+async function loadConfig() {
+    try {
+        const res = await fetch('/api/config');
+        const config = await res.json();
+
+        if (config.targetTime) {
+            try {
+                const dt = new Date(config.targetTime);
+                if (!isNaN(dt.getTime())) {
+                    const local = dt.getFullYear() + '-' +
+                        String(dt.getMonth()+1).padStart(2,'0') + '-' +
+                        String(dt.getDate()).padStart(2,'0') + 'T' +
+                        String(dt.getHours()).padStart(2,'0') + ':' +
+                        String(dt.getMinutes()).padStart(2,'0') + ':' +
+                        String(dt.getSeconds()).padStart(2,'0');
+                    const targetTimeEl = document.getElementById('targetTime');
+                    if (targetTimeEl) targetTimeEl.value = local;
+                }
+            } catch (err) {
+                console.error("加载目标时间错误", err);
+            }
+        }
+
+        // Load new fields
+        if (config.userId) document.getElementById('userId').value = config.userId;
+        if (config.userPwd) document.getElementById('userPwd').value = config.userPwd;
+        if (config.engName) document.getElementById('engName').value = config.engName;
+        if (config.examType) document.getElementById('examType').value = config.examType;
+        if (config.earlyMs != null) document.getElementById('earlyMs').value = config.earlyMs;
+        if (config.preferredCenters && config.preferredCenters.length > 0) {
+            document.getElementById('preferredCenters').value = config.preferredCenters.join('\n');
+        }
+        if (config.userLocation && config.userLocation.lat) {
+            document.getElementById('userLat').value = config.userLocation.lat;
+            document.getElementById('userLng').value = config.userLocation.lng;
+            if (window.__map) setUserMarker(config.userLocation.lat, config.userLocation.lng);
+        }
+
+        // Update steps display based on whether login info exists
+        updateStepsDisplay(config.userId && config.userPwd);
+    } catch (e) {
+        console.error('Failed to load config:', e);
+    }
+}
+
+function updateStepsDisplay(hasLogin) {
+    const container = document.getElementById('stepsContainer');
+    if (!container) return;
+    
+    // We already have 4 steps. If hasLogin, ensure we show step 5 and 6, else hide them.
+    const extraStepsHTML = `
+        <div class="step-line extra-step"></div>
+        <div class="step extra-step" data-step="5">
+            <div class="step-dot">5</div>
+            <div class="step-label">自动登录</div>
+        </div>
+        <div class="step-line extra-step"></div>
+        <div class="step extra-step" data-step="6">
+            <div class="step-dot">6</div>
+            <div class="step-label">选座提交</div>
+        </div>
+    `;
+    
+    const existingExtras = container.querySelectorAll('.extra-step');
+    if (hasLogin && existingExtras.length === 0) {
+        container.insertAdjacentHTML('beforeend', extraStepsHTML);
+    } else if (!hasLogin && existingExtras.length > 0) {
+        existingExtras.forEach(el => el.remove());
+    }
+}
+
+async function saveConfig() {
+    const targetTimeInput = document.getElementById('targetTime').value;
+    let targetTime = '';
+    if (targetTimeInput) {
+        targetTime = new Date(targetTimeInput).toISOString();
+    }
+
+    const centersText = document.getElementById('preferredCenters').value.trim();
+    const preferredCenters = centersText ? centersText.split('\n').map(s => s.trim()).filter(Boolean) : [];
+
+    const config = {
+        targetTime: targetTime,
+        userId: document.getElementById('userId').value.trim(),
+        userPwd: document.getElementById('userPwd').value,
+        engName: document.getElementById('engName').value.trim(),
+        examType: document.getElementById('examType').value,
+        earlyMs: parseInt(document.getElementById('earlyMs').value) || 0,
+        preferredCenters: preferredCenters,
+        userLocation: getUserLocation()
+    };
+
+    try {
+        const res = await fetch('/api/config', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(config)
+        });
+        const data = await res.json();
+        if (data.success) {
+            showToast('配置已保存 ✅', 'success');
+            // Update steps display based on login info
+            updateStepsDisplay(
+                document.getElementById('userId').value.trim() &&
+                document.getElementById('userPwd').value
+            );
+        } else {
+            showToast('保存失败: ' + data.error, 'error');
+        }
+    } catch (e) {
+        showToast('保存失败: ' + e.message, 'error');
+    }
+}
+
+// ─── Bot Control ───
+async function startBot() {
+    await saveConfig();
+    try {
+        const res = await fetch('/api/start', { method: 'POST' });
+        const data = await res.json();
+        if (res.ok) {
+            showToast('🚀 Bot 已启动，等待目标时间...', 'success');
+            setBotRunning(true);
+        } else {
+            showToast(data.error, 'error');
+        }
+    } catch (e) {
+        showToast('启动失败: ' + e.message, 'error');
+    }
+}
+
+async function startNow() {
+    await saveConfig();
+    try {
+        const res = await fetch('/api/start-now', { method: 'POST' });
+        const data = await res.json();
+        if (res.ok) {
+            showToast('⚡ Bot 立即执行！', 'success');
+            setBotRunning(true);
+        } else {
+            showToast(data.error, 'error');
+        }
+    } catch (e) {
+        showToast('启动失败: ' + e.message, 'error');
+    }
+}
+
+async function stopBot() {
+    try {
+        await fetch('/api/stop', { method: 'POST' });
+        showToast('⏹ Bot 已停止', 'info');
+        setBotRunning(false);
+        resetSteps();
+    } catch (e) {
+        showToast('停止失败: ' + e.message, 'error');
+    }
+}
+
+async function refreshAndStop() {
+    // Guarantee page reload no matter what happens with the stop call
+    const reloadTimer = setTimeout(() => {
+        window.location.reload();
+    }, 2500);
+
+    try {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 2000);
+        await fetch('/api/stop', { method: 'POST', signal: controller.signal });
+        clearTimeout(timeoutId);
+    } catch (e) {
+        // Ignore errors — we reload anyway
+    }
+
+    clearTimeout(reloadTimer);
+    window.location.reload();
+}
+
+function setBotRunning(isRunning) {
+    document.getElementById('btnStart').style.display = isRunning ? 'none' : 'flex';
+    document.getElementById('btnNow').style.display = isRunning ? 'none' : 'flex';
+    document.getElementById('btnStop').style.display = isRunning ? 'flex' : 'none';
+}
+
+// ─── Status & Steps ───
+function updateStatus(data) {
+    const badge = document.getElementById('globalStatus');
+    const statusText = document.getElementById('globalStatusText');
+    const detail = document.getElementById('statusDetail');
+
+    // Map status to display
+    const statusMap = {
+        idle: { text: '待命中', class: 'idle' },
+        launching: { text: '启动中', class: 'running' },
+        turnstile: { text: '验证中', class: 'running' },
+        waiting: { text: '等待中', class: 'waiting' },
+        queuing: { text: '排队进入', class: 'running' },
+        logging_in: { text: '登录中', class: 'running' },
+        selecting: { text: '选择中', class: 'running' },
+        success: { text: '✅ 成功', class: 'success' },
+        error: { text: '❌ 错误', class: 'error' }
+    };
+
+    const info = statusMap[data.status] || statusMap.idle;
+    badge.className = 'status-badge ' + info.class;
+    statusText.textContent = info.text;
+
+    // Dynamically update steps if totalSteps changed
+    if (data.totalSteps) {
+        updateStepsDisplay(data.totalSteps > 4);
+    }
+
+    if (data.status === 'success' || data.status === 'error' || data.status === 'idle') {
+        setBotRunning(false);
+    }
+
+    // Update detail text
+    if (data.detail) {
+        const isActive = !['idle','success','error'].includes(data.status);
+        detail.innerHTML = (isActive ? '<div class="spinner"></div>' : '') + `<span>${data.detail}</span>`;
+    }
+
+    // Update steps
+    updateSteps(data.step || 0);
+}
+
+function updateSteps(currentStep) {
+    const steps = document.querySelectorAll('.step');
+    const lines = document.querySelectorAll('.step-line');
+
+    steps.forEach((el, i) => {
+        const stepNum = i + 1;
+        el.classList.remove('active', 'done');
+        if (stepNum < currentStep) {
+            el.classList.add('done');
+            el.querySelector('.step-dot').textContent = '✓';
+        } else if (stepNum === currentStep) {
+            el.classList.add('active');
+            el.querySelector('.step-dot').textContent = stepNum;
+        } else {
+            el.querySelector('.step-dot').textContent = stepNum;
+        }
+    });
+
+    lines.forEach((el, i) => {
+        el.classList.toggle('done', i + 1 < currentStep);
+    });
+}
+
+function resetSteps() {
+    document.querySelectorAll('.step').forEach((el, i) => {
+        el.classList.remove('active', 'done');
+        el.querySelector('.step-dot').textContent = i + 1;
+    });
+    document.querySelectorAll('.step-line').forEach(el => el.classList.remove('done'));
+    document.getElementById('statusDetail').innerHTML = '<span>准备就绪。请配置后点击"定时启动"。</span>';
+    document.getElementById('globalStatus').className = 'status-badge idle';
+    document.getElementById('globalStatusText').textContent = '待命中';
+}
+
+// ─── Logs ───
+function appendLog(elementId, line) {
+    const terminal = document.getElementById(elementId);
+    if (!terminal) return;
+    const div = document.createElement('div');
+    div.className = 'log-line';
+
+    // Check if it's a collapsible log formatted as "Title|Details"
+    const parts = line.split('|');
+    const title = parts[0];
+    const hasDetails = parts.length > 1;
+
+    // Color code based on title
+    if (title.includes('❌') || title.includes('错误') || title.includes('失败')) div.className += ' error';
+    else if (title.includes('✅') || title.includes('🎉') || title.includes('成功')) div.className += ' success';
+    else if (title.includes('⏳') || title.includes('⚠️')) div.className += ' warn';
+    else if (title.includes('📡') || title.includes('排队监控') || title.includes('网络监控')) div.className += ' req';
+    else if (title.includes('🔀') || title.includes('🚀') || title.includes('💥')) div.className += ' info';
+
+    if (hasDetails) {
+        // Build details element
+        const detailsBody = parts.slice(1).join('|'); // Rejoin in case payload contains pipes
+        const detailsHtml = `
+            <details class="log-details">
+                <summary>${title}</summary>
+                <pre>${escapeHtml(detailsBody)}</pre>
+            </details>
+        `;
+        div.innerHTML = detailsHtml;
+    } else {
+        div.textContent = title;
+    }
+
+    terminal.appendChild(div);
+    terminal.scrollTop = terminal.scrollHeight;
+
+    // Cap at 500 lines
+    while (terminal.children.length > 500) terminal.removeChild(terminal.firstChild);
+}
+
+function escapeHtml(unsafe) {
+    return unsafe
+         .replace(/&/g, "&amp;")
+         .replace(/</g, "&lt;")
+         .replace(/>/g, "&gt;")
+         .replace(/"/g, "&quot;")
+         .replace(/'/g, "&#039;");
+}
+
+function clearLogs(elementId) {
+    const terminal = document.getElementById(elementId);
+    if (terminal) terminal.innerHTML = '<div class="log-line info">日志已清空。</div>';
+}
+
+// ─── Live View & Recordings ───
+function showLiveScreenshot(base64) {
+    const img = document.getElementById('liveScreenshot');
+    const placeholder = document.getElementById('liveViewPlaceholder');
+    const video = document.getElementById('recordingPlayer');
+    const title = document.getElementById('liveViewTitle');
+
+    img.src = 'data:image/jpeg;base64,' + base64;
+    img.style.display = 'block';
+    video.style.display = 'none';
+    placeholder.style.display = 'none';
+    title.textContent = '浏览器实时画面 (LIVE)';
+}
+
+function onRecordingReady(data) {
+    if (!data.file) return;
+    showToast('录屏已保存: ' + data.file, 'success');
+    // Switch to video playback
+    const img = document.getElementById('liveScreenshot');
+    const video = document.getElementById('recordingPlayer');
+    const placeholder = document.getElementById('liveViewPlaceholder');
+    const title = document.getElementById('liveViewTitle');
+
+    img.style.display = 'none';
+    video.src = '/recordings/' + data.file;
+    video.style.display = 'block';
+    placeholder.style.display = 'none';
+    title.textContent = '录屏回放';
+
+    // Refresh recordings list
+    loadRecordings();
+}
+
+async function loadRecordings() {
+    try {
+        const res = await fetch('/api/recordings');
+        const files = await res.json();
+        const select = document.getElementById('recordingSelect');
+        // Keep first option
+        select.innerHTML = '<option value="">选择历史录屏...</option>';
+        files.forEach(f => {
+            const opt = document.createElement('option');
+            opt.value = f;
+            // Format filename for display: queue_2026-03-14T01-00-00-000Z.mp4 → 2026-03-14 01:00:00
+            const ts = f.replace('queue_', '').replace('.mp4', '').replace(/T/, ' ').replace(/-/g, (m, i) => i > 9 ? ':' : '-');
+            opt.textContent = ts;
+            select.appendChild(opt);
+        });
+        select.style.display = files.length > 0 ? 'block' : 'none';
+    } catch (e) { /* ignore */ }
+}
+
+function playRecording(file) {
+    if (!file) return;
+    const img = document.getElementById('liveScreenshot');
+    const video = document.getElementById('recordingPlayer');
+    const placeholder = document.getElementById('liveViewPlaceholder');
+    const title = document.getElementById('liveViewTitle');
+
+    img.style.display = 'none';
+    video.src = '/recordings/' + file;
+    video.style.display = 'block';
+    placeholder.style.display = 'none';
+    title.textContent = '录屏回放';
+}
+
+// ─── Toast ───
+function showToast(msg, type = 'info') {
+    const toast = document.getElementById('toast');
+    toast.textContent = msg;
+    toast.className = 'toast ' + type + ' show';
+    setTimeout(() => toast.classList.remove('show'), 3000);
+}
+
+// ─── Dynamic Steps Display ───
+function updateStepsDisplay(hasLogin) {
+    const container = document.getElementById('stepsContainer');
+    const allSteps = [
+        { num: 1, label: '打开浏览器' },
+        { num: 2, label: '预先登录' },
+        { num: 3, label: '安全验证' },
+        { num: 4, label: '倒计时等待' },
+        { num: 5, label: '排队进入' },
+        { num: 6, label: '选考试' },
+        { num: 7, label: '选考场' }
+    ];
+    const steps = hasLogin ? allSteps : [
+        { num: 1, label: '打开浏览器' },
+        { num: 2, label: '安全验证' },
+        { num: 3, label: '倒计时等待' },
+        { num: 4, label: '排队进入' },
+    ];
+    container.innerHTML = steps.map((s, i) => {
+        const stepHtml = `<div class="step" data-step="${s.num}"><div class="step-dot">${s.num}</div><div class="step-label">${s.label}</div></div>`;
+        return i < steps.length - 1 ? stepHtml + '<div class="step-line"></div>' : stepHtml;
+    }).join('');
+}
+
+// ─── Seats Display ───
+function showSeats(data) {
+    // Remove existing seats table if any
+    const existing = document.getElementById('seatsCard');
+    if (existing) existing.remove();
+
+    // Sort by distance if available
+    const hasDistance = data.centers.some(c => c.distance != null);
+    const sortedCenters = hasDistance
+        ? [...data.centers].sort((a, b) => (a.distance ?? 9999) - (b.distance ?? 9999))
+        : data.centers;
+
+    const card = document.createElement('div');
+    card.id = 'seatsCard';
+    card.className = 'card';
+    card.style.gridColumn = '1 / -1';
+    card.innerHTML = `
+        <div class="card-header">
+            <div class="icon" style="background:rgba(16,185,129,0.15);color:var(--success)">🏫</div>
+            考场座位信息
+            <div style="flex:1"></div>
+            <span style="font-size:12px;color:var(--text-muted)">有座位: ${data.available.length} | 已满: ${data.full.length}</span>
+        </div>
+        <div class="card-body" style="padding:0;overflow-x:auto">
+            <table style="width:100%;border-collapse:collapse;font-size:13px">
+                <thead>
+                    <tr style="background:var(--bg-input);border-bottom:1px solid var(--border)">
+                        <th style="padding:10px 16px;text-align:left;color:var(--text-secondary);font-weight:500">考场名称</th>
+                        <th style="padding:10px 16px;text-align:left;color:var(--text-secondary);font-weight:500">地址</th>
+                        ${hasDistance ? '<th style="padding:10px 16px;text-align:center;color:var(--text-secondary);font-weight:500">距离</th>' : ''}
+                        <th style="padding:10px 16px;text-align:center;color:var(--text-secondary);font-weight:500">剩余座位</th>
+                        <th style="padding:10px 16px;text-align:center;color:var(--text-secondary);font-weight:500">状态</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    ${sortedCenters.map(c => `
+                        <tr style="border-bottom:1px solid var(--border)">
+                            <td style="padding:10px 16px;font-weight:500">${escapeHtml(c.name)}</td>
+                            <td style="padding:10px 16px;color:var(--text-secondary);font-size:12px">${escapeHtml(c.address)}</td>
+                            ${hasDistance ? `<td style="padding:10px 16px;text-align:center;font-size:12px;color:var(--purple)">${c.distance != null ? c.distance.toFixed(1) + ' km' : '—'}</td>` : ''}
+                            <td style="padding:10px 16px;text-align:center;font-weight:600;color:${c.seats > 0 ? 'var(--success)' : 'var(--danger)'}">${c.seats > 0 ? c.seats : '—'}</td>
+                            <td style="padding:10px 16px;text-align:center">
+                                <span style="padding:3px 10px;border-radius:12px;font-size:11px;font-weight:500;${c.status === 'available' ? 'background:rgba(16,185,129,0.15);color:var(--success)' : 'background:rgba(239,68,68,0.15);color:var(--danger)'}">
+                                    ${c.status === 'available' ? '잔여 ' + c.seats + '좌석' : '마감'}
+                                </span>
+                            </td>
+                        </tr>
+                    `).join('')}
+                </tbody>
+            </table>
+        </div>
+    `;
+
+    // Insert before the log cards
+    const container = document.querySelector('.container');
+    const logCards = container.querySelectorAll('.log-area');
+    if (logCards.length > 0) {
+        container.insertBefore(card, logCards[0]);
+    } else {
+        container.appendChild(card);
+    }
+
+    // Update map markers
+    if (window.__map) {
+        updateCenterMarkers(data.centers, data.userLocation);
+    }
+}
+
+// ─── Report ───
+function showReport(report) {
+    document.getElementById('reportTimestamp').textContent = report.timestamp || '';
+    document.getElementById('reportTime').textContent = report.totalTimeFormatted || '—';
+
+    if (report.initialRank) {
+        const totalStr = report.initialTotal ? ` / ${report.initialTotal}人` : '';
+        document.getElementById('reportInitRank').textContent = `第 ${report.initialRank} 位${totalStr}`;
+    } else {
+        document.getElementById('reportInitRank').textContent = '瞬间通过 ⚡';
+    }
+
+    const finalRow = document.getElementById('reportFinalRankRow');
+    if (report.finalRank && report.initialRank && report.finalRank !== report.initialRank) {
+        document.getElementById('reportFinalRank').textContent = `第 ${report.finalRank} 位`;
+        finalRow.style.display = 'flex';
+    } else {
+        finalRow.style.display = 'none';
+    }
+
+    const historySection = document.getElementById('reportHistorySection');
+    const timeline = document.getElementById('reportRankTimeline');
+    if (report.rankHistory && report.rankHistory.length > 0) {
+        timeline.innerHTML = '';
+        report.rankHistory.forEach(entry => {
+            const t = new Date(entry.time).toLocaleTimeString('ko-KR', { hour12: false });
+            const totalStr = entry.total ? ` / ${entry.total}人` : '';
+            const div = document.createElement('div');
+            div.className = 'rank-entry';
+            div.innerHTML = `<span>${t}</span><span class="rank-num">第 ${entry.rank} 位${totalStr}</span>`;
+            timeline.appendChild(div);
+        });
+        historySection.style.display = 'block';
+    } else {
+        historySection.style.display = 'none';
+    }
+
+    document.getElementById('reportOverlay').classList.add('show');
+}
+</script>
+<!-- Google Maps -->
+<script>
+// Region coords (same as bot.js) for client-side geocoding
+const REGION_COORDS = [
+    { keywords: ['서울'], lat: 37.5665, lng: 126.9780 },
+    { keywords: ['부산'], lat: 35.1796, lng: 129.0756 },
+    { keywords: ['대구'], lat: 35.8714, lng: 128.6014 },
+    { keywords: ['인천'], lat: 37.4563, lng: 126.7052 },
+    { keywords: ['광주'], lat: 35.1595, lng: 126.8526 },
+    { keywords: ['대전'], lat: 36.3504, lng: 127.3845 },
+    { keywords: ['울산'], lat: 35.5384, lng: 129.3114 },
+    { keywords: ['세종'], lat: 36.4800, lng: 127.2550 },
+    { keywords: ['경기','수원','성남','고양','용인','안양','안산'], lat: 37.4138, lng: 127.5183 },
+    { keywords: ['강원','춘천','원주','강릉'], lat: 37.8228, lng: 128.1555 },
+    { keywords: ['충북','충청북','청주','충주'], lat: 36.6357, lng: 127.4917 },
+    { keywords: ['충남','충청남','천안','아산'], lat: 36.6588, lng: 126.6728 },
+    { keywords: ['전북','전라북','전주','익산','군산'], lat: 35.8203, lng: 127.1089 },
+    { keywords: ['전남','전라남','목포','순천','여수'], lat: 34.8161, lng: 126.4629 },
+    { keywords: ['경북','경상북','포항','구미','경주'], lat: 36.4919, lng: 128.8889 },
+    { keywords: ['경남','경상남','창원','진주','김해'], lat: 35.4606, lng: 128.2132 },
+    { keywords: ['제주'], lat: 33.4996, lng: 126.5312 },
+];
+
+function clientGeocode(text) {
+    if (!text) return null;
+    for (const r of REGION_COORDS) {
+        for (const kw of r.keywords) {
+            if (text.includes(kw)) return { lat: r.lat, lng: r.lng };
+        }
+    }
+    return null;
+}
+
+window.__userMarker = null;
+window.__centerMarkers = [];
+window.__infoWindow = null;
+window.__nearestLine = null;
+
+function initMap() {
+    const map = new google.maps.Map(document.getElementById('mapContainer'), {
+        center: { lat: 36.5, lng: 127.5 },
+        zoom: 7,
+        styles: [
+            { elementType: 'geometry', stylers: [{ color: '#1a2235' }] },
+            { elementType: 'labels.text.stroke', stylers: [{ color: '#1a2235' }] },
+            { elementType: 'labels.text.fill', stylers: [{ color: '#94a3b8' }] },
+            { featureType: 'water', elementType: 'geometry', stylers: [{ color: '#0f1629' }] },
+            { featureType: 'road', elementType: 'geometry', stylers: [{ color: '#2a3550' }] },
+        ],
+        disableDefaultUI: true,
+        zoomControl: true,
+    });
+    window.__map = map;
+    window.__infoWindow = new google.maps.InfoWindow();
+
+    map.addListener('click', (e) => {
+        const lat = e.latLng.lat();
+        const lng = e.latLng.lng();
+        document.getElementById('userLat').value = lat.toFixed(4);
+        document.getElementById('userLng').value = lng.toFixed(4);
+        setUserMarker(lat, lng);
+    });
+
+    // Restore saved location
+    const savedLat = parseFloat(document.getElementById('userLat').value);
+    const savedLng = parseFloat(document.getElementById('userLng').value);
+    if (savedLat && savedLng) setUserMarker(savedLat, savedLng);
+}
+
+function setUserMarker(lat, lng) {
+    if (window.__userMarker) window.__userMarker.setMap(null);
+    window.__userMarker = new google.maps.Marker({
+        position: { lat, lng },
+        map: window.__map,
+        icon: { path: google.maps.SymbolPath.CIRCLE, scale: 10, fillColor: '#ef4444', fillOpacity: 1, strokeColor: '#fff', strokeWeight: 2 },
+        title: '我的位置',
+        zIndex: 100,
+    });
+}
+
+function useMyLocation() {
+    if (!navigator.geolocation) return alert('浏览器不支持定位');
+    navigator.geolocation.getCurrentPosition(
+        (pos) => {
+            const lat = pos.coords.latitude;
+            const lng = pos.coords.longitude;
+            document.getElementById('userLat').value = lat.toFixed(4);
+            document.getElementById('userLng').value = lng.toFixed(4);
+            if (window.__map) {
+                setUserMarker(lat, lng);
+                window.__map.panTo({ lat, lng });
+                window.__map.setZoom(10);
+            }
+        },
+        (err) => alert('定位失败: ' + err.message),
+        { enableHighAccuracy: true }
+    );
+}
+
+function clearLocation() {
+    document.getElementById('userLat').value = '';
+    document.getElementById('userLng').value = '';
+    if (window.__userMarker) { window.__userMarker.setMap(null); window.__userMarker = null; }
+    if (window.__nearestLine) { window.__nearestLine.setMap(null); window.__nearestLine = null; }
+}
+
+function getUserLocation() {
+    const lat = parseFloat(document.getElementById('userLat').value);
+    const lng = parseFloat(document.getElementById('userLng').value);
+    if (lat && lng) return { lat, lng };
+    return null;
+}
+
+function updateCenterMarkers(centers, userLocation) {
+    // Clear old markers
+    window.__centerMarkers.forEach(m => m.setMap(null));
+    window.__centerMarkers = [];
+    if (window.__nearestLine) { window.__nearestLine.setMap(null); window.__nearestLine = null; }
+
+    const bounds = new google.maps.LatLngBounds();
+    let nearestAvailable = null;
+
+    for (const c of centers) {
+        const coords = c.lat && c.lng ? { lat: c.lat, lng: c.lng } : clientGeocode(c.address) || clientGeocode(c.name);
+        if (!coords) continue;
+
+        const isAvailable = c.status === 'available';
+        const marker = new google.maps.Marker({
+            position: coords,
+            map: window.__map,
+            icon: {
+                path: google.maps.SymbolPath.CIRCLE,
+                scale: 8,
+                fillColor: isAvailable ? '#10b981' : '#64748b',
+                fillOpacity: 0.9,
+                strokeColor: '#fff',
+                strokeWeight: 1,
+            },
+            title: c.name,
+        });
+
+        const distStr = c.distance != null ? `${c.distance.toFixed(1)} km` : '';
+        marker.addListener('click', () => {
+            window.__infoWindow.setContent(`
+                <div style="color:#000;font-size:13px;max-width:200px">
+                    <b>${c.name}</b><br>
+                    <span style="font-size:11px;color:#666">${c.address}</span><br>
+                    ${isAvailable ? `<span style="color:green">잔여 ${c.seats}좌석</span>` : '<span style="color:red">마감</span>'}
+                    ${distStr ? `<br><span style="color:#8b5cf6">${distStr}</span>` : ''}
+                </div>
+            `);
+            window.__infoWindow.open(window.__map, marker);
+        });
+
+        window.__centerMarkers.push(marker);
+        bounds.extend(coords);
+
+        if (isAvailable && c.distance != null) {
+            if (!nearestAvailable || c.distance < nearestAvailable.distance) {
+                nearestAvailable = { ...c, coords };
+            }
+        }
+    }
+
+    // Add user marker to bounds
+    if (window.__userMarker) {
+        bounds.extend(window.__userMarker.getPosition());
+    }
+
+    // Draw line to nearest available center
+    if (nearestAvailable && window.__userMarker) {
+        window.__nearestLine = new google.maps.Polyline({
+            path: [window.__userMarker.getPosition(), nearestAvailable.coords],
+            geodesic: true,
+            strokeColor: '#8b5cf6',
+            strokeOpacity: 0.8,
+            strokeWeight: 2,
+            map: window.__map,
+        });
+    }
+
+    if (centers.length > 0) {
+        window.__map.fitBounds(bounds, 40);
+    }
+}
+</script>
+<script async defer src="https://maps.googleapis.com/maps/api/js?key=AIzaSyDxLgy-_V7yIPmu-knKA5fBUtzluZpPyG4&callback=initMap"></script>
+</body>
+</html>
