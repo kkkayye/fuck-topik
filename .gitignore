@@ -8,3 +8,4 @@ flow_screenshots/
 *.mp4
 *.png
 !public/**/*.png
+!docs/**/*.png
