@@ -1,13 +1,27 @@
 {
-  "name": "topik-bot-test",
+  "name": "fuck-topik",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "description": "TOPIK 抢考位 자동접수 매크로 - 全自动抢考位机器人 TOPIK bot auto registration macro script",
+  "main": "server.js",
   "scripts": {
+    "start": "node server.js",
     "test": "echo \"Error: no test specified\" && exit 1"
   },
-  "keywords": [],
+  "keywords": [
+    "topik", "topik-bot", "topik-macro", "topik-script",
+    "topik-registration", "topik-auto", "topik-exam",
+    "topik抢考位", "topik脚本", "topik自动", "topik抢考试",
+    "topik매크로", "topik자동접수", "topik봇",
+    "한국어능력시험", "토픽", "토픽접수", "토픽매크로",
+    "韩国语能力考试", "抢考位", "自动报名",
+    "netfunnel", "queue-bot", "seat-reservation",
+    "puppeteer", "web-automation"
+  ],
   "author": "",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/coobabm/fuck-topik"
+  },
   "license": "ISC",
   "type": "commonjs",
   "dependencies": {

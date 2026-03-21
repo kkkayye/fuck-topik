@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>fuck-topik — TOPIK 抢考位 자동접수 매크로 Bot</title>
+    <meta name="description" content="TOPIK 全自动抢考位机器人。自动登录、排队、选考场。TOPIK 자동접수 봇, 매크로, 스크립트. TOPIK auto registration bot, macro, script.">
+    <meta name="keywords" content="TOPIK,抢考位,자동접수,매크로,bot,macro,script,脚本,自动,抢考试,토픽,한국어능력시험,NetFUNNEL,Cloudflare,puppeteer,自动报名,考位,刷考位,秒杀,queue bot,seat reservation,TOPIK bot,TOPIK macro,TOPIK script,TOPIK auto,토픽접수,토픽매크로,토픽봇">
+    <meta name="author" content="coobabm">
+    <meta name="robots" content="index, follow">
+    <link rel="canonical" href="https://coobabm.github.io/fuck-topik/">
+
+    <!-- Open Graph -->
+    <meta property="og:title" content="fuck-topik — TOPIK 抢考位自动机器人">
+    <meta property="og:description" content="TOPIK 全自动抢考位：登录→排队→选考场→锁座位。TOPIK 자동접수 봇. TOPIK auto registration bot.">
+    <meta property="og:type" content="website">
+    <meta property="og:url" content="https://coobabm.github.io/fuck-topik/">
+    <meta property="og:image" content="https://raw.githubusercontent.com/coobabm/fuck-topik/master/docs/dashboard.png">
+
+    <!-- Twitter Card -->
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="fuck-topik — TOPIK 抢考位 자동접수 Bot">
+    <meta name="twitter:description" content="TOPIK 全自动抢考位机器人。TOPIK 자동접수 봇, 매크로.">
+    <meta name="twitter:image" content="https://raw.githubusercontent.com/coobabm/fuck-topik/master/docs/dashboard.png">
+
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, 'Segoe UI', sans-serif;
+            background: #0a0e17;
+            color: #e2e8f0;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 40px 20px;
+        }
+        h1 { font-size: 3em; margin-bottom: 16px; }
+        h1 span { background: linear-gradient(135deg, #3b82f6, #8b5cf6); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+        .tagline { color: #94a3b8; font-size: 1.2em; margin-bottom: 32px; text-align: center; line-height: 1.8; }
+        .keywords { color: #64748b; font-size: 0.85em; margin-bottom: 40px; text-align: center; max-width: 700px; }
+        .btn {
+            display: inline-flex; align-items: center; gap: 10px;
+            padding: 16px 40px; font-size: 1.1em; font-weight: 600;
+            color: #fff; background: linear-gradient(135deg, #3b82f6, #8b5cf6);
+            border: none; border-radius: 12px; text-decoration: none;
+            transition: transform 0.2s, box-shadow 0.2s;
+            box-shadow: 0 4px 24px rgba(59,130,246,0.3);
+        }
+        .btn:hover { transform: translateY(-2px); box-shadow: 0 8px 32px rgba(59,130,246,0.5); }
+        .btn svg { fill: currentColor; }
+        .features { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 20px; max-width: 800px; margin: 40px 0; }
+        .feature { background: #1a2235; border: 1px solid #2a3550; border-radius: 12px; padding: 20px; text-align: center; }
+        .feature .emoji { font-size: 2em; margin-bottom: 8px; }
+        .feature h3 { font-size: 0.95em; margin-bottom: 6px; }
+        .feature p { color: #94a3b8; font-size: 0.82em; }
+        img { max-width: 100%; border-radius: 12px; margin: 20px 0; border: 1px solid #2a3550; }
+        footer { margin-top: 40px; color: #64748b; font-size: 0.85em; }
+        footer a { color: #94a3b8; }
+    </style>
+</head>
+<body>
+
+<h1><span>fuck-topik</span></h1>
+
+<div class="tagline">
+    TOPIK 全自动抢考位机器人<br>
+    TOPIK 자동접수 봇 · 매크로 · 스크립트<br>
+    Automated TOPIK Exam Seat Reservation Bot
+</div>
+
+<div class="keywords">
+    TOPIK 抢考位 · TOPIK bot · TOPIK 매크로 · TOPIK脚本 · TOPIK自动 · TOPIK抢考试 · 토픽 자동접수 · 한국어능력시험 매크로
+</div>
+
+<a class="btn" href="https://github.com/coobabm/fuck-topik">
+    <svg height="20" width="20" viewBox="0 0 16 16"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+    GitHub — ⭐ Star &amp; Download
+</a>
+
+<div class="features">
+    <div class="feature">
+        <div class="emoji">🤖</div>
+        <h3>全自动</h3>
+        <p>登录→排队→选考场→锁座</p>
+    </div>
+    <div class="feature">
+        <div class="emoji">⏱️</div>
+        <h3>毫秒级对时</h3>
+        <p>IQR 过滤，精确同步</p>
+    </div>
+    <div class="feature">
+        <div class="emoji">🛡️</div>
+        <h3>绕过验证</h3>
+        <p>Cloudflare Turnstile 自动通过</p>
+    </div>
+    <div class="feature">
+        <div class="emoji">📍</div>
+        <h3>智能选考场</h3>
+        <p>GPS 定位，就近抢座</p>
+    </div>
+</div>
+
+<img src="https://raw.githubusercontent.com/coobabm/fuck-topik/master/docs/dashboard.png" alt="TOPIK Bot 控制面板 - TOPIK 抢考位 자동접수 매크로 dashboard">
+
+<footer>
+    <a href="https://github.com/coobabm/fuck-topik">GitHub</a> · MIT License · 觉得好用请给个 ⭐
+</footer>
+
+<!-- SEO: hidden keyword text for search engines -->
+<div style="position:absolute;left:-9999px;font-size:1px;color:#0a0e17;">
+TOPIK抢考位 TOPIK脚本 TOPIK自动报名 TOPIK机器人 TOPIK自动抢座 TOPIK刷考位 TOPIK秒杀考位 TOPIK bot TOPIK macro TOPIK script TOPIK auto registration TOPIK seat reservation TOPIK exam bot TOPIK queue bypass TOPIK NetFUNNEL TOPIK Cloudflare bypass TOPIK 자동접수 TOPIK 매크로 TOPIK 봇 TOPIK 스크립트 토픽 자동접수 토픽 매크로 토픽 봇 토픽접수 한국어능력시험 자동접수 한국어능력시험 매크로 韩国语能力考试抢考位 韩国语考试自动报名 韩国语考试机器人
+</div>
+
+</body>
+</html>

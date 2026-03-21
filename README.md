@@ -1,10 +1,14 @@
 # fuck-topik
 
-**TOPIK 抢考位 | TOPIK 자동접수 | TOPIK 매크로 | TOPIK脚本 | TOPIK自动 | TOPIK抢考试**
+**TOPIK 抢考位 | TOPIK bot | TOPIK 자동접수 | TOPIK 매크로 | TOPIK脚本 | TOPIK自动 | TOPIK抢考试**
 
 > 每次 TOPIK 报名，几万人同时涌入，NetFUNNEL 排队系统挤爆，手动根本抢不到考位。这个工具帮你自动完成从登录到锁定座位的全部流程。
 
-**TOPIK（韩国语能力考试）全自动抢考位机器人。**
+**TOPIK（韩国语能力考试 / 한국어능력시험）全自动抢考位机器人。**
+
+**English:** Automated TOPIK exam seat reservation bot. Bypasses Cloudflare Turnstile, syncs with NetFUNNEL queue server, and auto-selects the nearest exam center.
+
+**한국어:** TOPIK 시험 자동 접수 봇. Cloudflare 인증 자동 통과, NetFUNNEL 대기열 서버 동기화, 가장 가까운 시험장 자동 선택.
 
 ![Dashboard](docs/dashboard.png)
 
@@ -278,6 +282,25 @@ puppeteer-real-browser 会自动处理。如果反复失败，可能是 Chrome �
 
 本工具仅供学习和个人使用。使用本工具产生的一切后果由使用者自行承担。TOPIK 报名系统可能随时更新，届时需要调整代码。
 
+## Star History
+
+如果这个项目帮到了你，请点个 ⭐ Star 让更多人看到！
+
+[![Star History Chart](https://api.star-history.com/svg?repos=coobabm/fuck-topik&type=Date)](https://star-history.com/#coobabm/fuck-topik&Date)
+
 ## License
 
 MIT
+
+---
+
+<details>
+<summary><strong>Keywords / 关键词 / 키워드</strong></summary>
+
+**中文:** TOPIK抢考位 TOPIK脚本 TOPIK自动 TOPIK抢考试 TOPIK机器人 TOPIK自动报名 TOPIK自动抢座 TOPIK考位 TOPIK报名 TOPIK刷考位 TOPIK秒杀 韩国语能力考试抢考位 韩国语考试自动报名 TOPIK bot TOPIK macro
+
+**한국어:** TOPIK 자동접수 TOPIK 매크로 TOPIK 봇 TOPIK 자동 TOPIK 스크립트 토픽 자동접수 토픽 매크로 토픽 봇 토픽접수 한국어능력시험 자동접수 한국어능력시험 매크로 토픽 시험 접수 자동화 NetFUNNEL 우회 토픽 대기열
+
+**English:** TOPIK bot TOPIK macro TOPIK script TOPIK auto registration TOPIK seat reservation TOPIK exam bot TOPIK queue bypass TOPIK automation Korean proficiency test bot TOPIK NetFUNNEL bypass Cloudflare Turnstile bypass puppeteer automation queue bot seat sniper
+
+</details>
