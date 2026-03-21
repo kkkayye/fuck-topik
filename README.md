@@ -1,6 +1,6 @@
 # fuck-topik
 
-**TOPIK 抢考位 | TOPIK 자동접수 | TOPIK 매크로**
+**TOPIK 抢考位 | TOPIK 자동접수 | TOPIK 매크로 | TOPIK脚本 | TOPIK自动 | TOPIK抢考试**
 
 > 每次 TOPIK 报名，几万人同时涌入，NetFUNNEL 排队系统挤爆，手动根本抢不到考位。这个工具帮你自动完成从登录到锁定座位的全部流程。
 
