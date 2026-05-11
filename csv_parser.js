@@ -90,8 +90,8 @@ function generateCSV(accounts) {
 
     for (const acc of accounts) {
         const centers = (acc.preferredCenters || []).join(';');
-        const lat = acc.userLocation ? acc.userLocation.lat : '';
-        const lng = acc.userLocation ? acc.userLocation.lng : '';
+        const lat = acc.userLocation ? acc.userLocation.lat : (acc.lat ?? '');
+        const lng = acc.userLocation ? acc.userLocation.lng : (acc.lng ?? '');
         const row = [
             acc.userId,
             acc.userPwd,

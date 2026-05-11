@@ -4,6 +4,7 @@ accounts.json
 *.log
 server.log
 recordings/
+audits/
 flow_screenshots/
 *.mp4
 *.png

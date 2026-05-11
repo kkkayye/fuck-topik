@@ -189,6 +189,12 @@
         }
         .btn:hover { transform: translateY(-1px); }
         .btn:active { transform: translateY(0); }
+        .btn:disabled {
+            opacity: 0.55;
+            cursor: not-allowed;
+            transform: none;
+            box-shadow: none;
+        }
 
         .btn-primary {
             background: var(--gradient-1);
@@ -512,7 +518,7 @@
         <h1>TOPIK Bot <span>抢考位控制面板</span></h1>
     </div>
     <div class="header-right" style="display:flex; align-items:center; gap:16px;">
-        <a href="https://github.com/coobabm/fuck-topik" target="_blank" rel="noopener" style="display:flex; align-items:center; gap:6px; padding:6px 14px; background:rgba(255,255,255,0.08); border:1px solid var(--border); border-radius:8px; color:var(--text-secondary); text-decoration:none; font-size:13px; transition:all .2s; height:32px;" onmouseover="this.style.background='rgba(255,255,255,0.15)';this.style.color='#f0c000';" onmouseout="this.style.background='rgba(255,255,255,0.08)';this.style.color='var(--text-secondary)';">
+        <a href="https://github.com/kkkayye/fuck-topik" target="_blank" rel="noopener" style="display:flex; align-items:center; gap:6px; padding:6px 14px; background:rgba(255,255,255,0.08); border:1px solid var(--border); border-radius:8px; color:var(--text-secondary); text-decoration:none; font-size:13px; transition:all .2s; height:32px;" onmouseover="this.style.background='rgba(255,255,255,0.15)';this.style.color='#f0c000';" onmouseout="this.style.background='rgba(255,255,255,0.08)';this.style.color='var(--text-secondary)';">
             <svg height="16" width="16" viewBox="0 0 16 16" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
             ⭐ Star
         </a>
@@ -725,11 +731,13 @@
 // ─── State ───
 let ws = null;
 let examCenters = {};
+let actionInFlight = false;
 
 // ─── Init ───
 document.addEventListener('DOMContentLoaded', async () => {
     await loadConfig();
     await loadRecordings();
+    await loadStatus();
     connectWebSocket();
 });
 
@@ -739,7 +747,13 @@ function connectWebSocket() {
     ws = new WebSocket(`${proto}://${location.host}`);
 
     ws.onmessage = (event) => {
-        const msg = JSON.parse(event.data);
+        let msg;
+        try {
+            msg = JSON.parse(event.data);
+        } catch (e) {
+            appendLog('logTerminal', '[系统] 收到无法解析的状态消息');
+            return;
+        }
         if (msg.type === 'log') {
             appendLog('logTerminal', msg.data);
         } else if (msg.type === 'req_log') {
@@ -754,6 +768,10 @@ function connectWebSocket() {
             showLiveScreenshot(msg.data);
         } else if (msg.type === 'recording') {
             onRecordingReady(msg.data);
+        } else if (msg.type === 'audit') {
+            onAuditReady(msg.data);
+        } else if (msg.type === 'accounts_updated') {
+            handleAccountsUpdated(msg.data);
         }
     };
 
@@ -761,6 +779,42 @@ function connectWebSocket() {
         appendLog('logTerminal', '[系统] WebSocket 断开，3秒后重连...');
         setTimeout(connectWebSocket, 3000);
     };
+}
+
+async function requestJson(url, options = {}) {
+    const res = await fetch(url, options);
+    let data = {};
+    try {
+        data = await res.json();
+    } catch (e) {
+        data = {};
+    }
+    if (!res.ok) {
+        throw new Error(data.error || `${res.status} ${res.statusText}`);
+    }
+    return data;
+}
+
+async function loadStatus() {
+    try {
+        const data = await requestJson('/api/status');
+        handleAccountsUpdated(data.accounts || []);
+        setBotRunning(!!data.anyRunning);
+    } catch (e) {
+        appendLog('logTerminal', '[系统] 状态读取失败: ' + e.message);
+    }
+}
+
+function handleAccountsUpdated(accounts) {
+    if (!Array.isArray(accounts) || accounts.length === 0) return;
+    const active = accounts.find(acc => acc.running) || accounts.find(acc => acc.status && acc.status !== 'idle') || accounts[0];
+    updateStatus({
+        status: active.status || 'idle',
+        detail: active.running ? `账户 ${active.userId} 正在运行` : `账户 ${active.userId} 待命`,
+        step: active.step || 0,
+        totalSteps: active.totalSteps || 0,
+    });
+    setBotRunning(accounts.some(acc => acc.running));
 }
 
 
@@ -798,7 +852,7 @@ async function loadConfig() {
         if (config.preferredCenters && config.preferredCenters.length > 0) {
             document.getElementById('preferredCenters').value = config.preferredCenters.join('\n');
         }
-        if (config.userLocation && config.userLocation.lat) {
+        if (config.userLocation && Number.isFinite(Number(config.userLocation.lat)) && Number.isFinite(Number(config.userLocation.lng))) {
             document.getElementById('userLat').value = config.userLocation.lat;
             document.getElementById('userLng').value = config.userLocation.lng;
             if (window.__map) setUserMarker(config.userLocation.lat, config.userLocation.lng);
@@ -808,32 +862,6 @@ async function loadConfig() {
         updateStepsDisplay(config.userId && config.userPwd);
     } catch (e) {
         console.error('Failed to load config:', e);
-    }
-}
-
-function updateStepsDisplay(hasLogin) {
-    const container = document.getElementById('stepsContainer');
-    if (!container) return;
-    
-    // We already have 4 steps. If hasLogin, ensure we show step 5 and 6, else hide them.
-    const extraStepsHTML = `
-        <div class="step-line extra-step"></div>
-        <div class="step extra-step" data-step="5">
-            <div class="step-dot">5</div>
-            <div class="step-label">自动登录</div>
-        </div>
-        <div class="step-line extra-step"></div>
-        <div class="step extra-step" data-step="6">
-            <div class="step-dot">6</div>
-            <div class="step-label">选座提交</div>
-        </div>
-    `;
-    
-    const existingExtras = container.querySelectorAll('.extra-step');
-    if (hasLogin && existingExtras.length === 0) {
-        container.insertAdjacentHTML('beforeend', extraStepsHTML);
-    } else if (!hasLogin && existingExtras.length > 0) {
-        existingExtras.forEach(el => el.remove());
     }
 }
 
@@ -859,12 +887,11 @@ async function saveConfig() {
     };
 
     try {
-        const res = await fetch('/api/config', {
+        const data = await requestJson('/api/config', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(config)
         });
-        const data = await res.json();
         if (data.success) {
             showToast('配置已保存 ✅', 'success');
             // Update steps display based on login info
@@ -872,44 +899,50 @@ async function saveConfig() {
                 document.getElementById('userId').value.trim() &&
                 document.getElementById('userPwd').value
             );
+            await loadStatus();
+            return true;
         } else {
             showToast('保存失败: ' + data.error, 'error');
+            return false;
         }
     } catch (e) {
         showToast('保存失败: ' + e.message, 'error');
+        return false;
     }
 }
 
 // ─── Bot Control ───
 async function startBot() {
-    await saveConfig();
+    if (actionInFlight) return;
+    setActionBusy(true);
     try {
-        const res = await fetch('/api/start', { method: 'POST' });
-        const data = await res.json();
-        if (res.ok) {
-            showToast('🚀 Bot 已启动，等待目标时间...', 'success');
-            setBotRunning(true);
-        } else {
-            showToast(data.error, 'error');
-        }
+        const saved = await saveConfig();
+        if (!saved) return;
+        await requestJson('/api/start', { method: 'POST' });
+        showToast('🚀 Bot 已启动，等待目标时间...', 'success');
+        setBotRunning(true);
+        await loadStatus();
     } catch (e) {
         showToast('启动失败: ' + e.message, 'error');
+    } finally {
+        setActionBusy(false);
     }
 }
 
 async function startNow() {
-    await saveConfig();
+    if (actionInFlight) return;
+    setActionBusy(true);
     try {
-        const res = await fetch('/api/start-now', { method: 'POST' });
-        const data = await res.json();
-        if (res.ok) {
-            showToast('⚡ Bot 立即执行！', 'success');
-            setBotRunning(true);
-        } else {
-            showToast(data.error, 'error');
-        }
+        const saved = await saveConfig();
+        if (!saved) return;
+        await requestJson('/api/start-now', { method: 'POST' });
+        showToast('⚡ Bot 立即执行！', 'success');
+        setBotRunning(true);
+        await loadStatus();
     } catch (e) {
         showToast('启动失败: ' + e.message, 'error');
+    } finally {
+        setActionBusy(false);
     }
 }
 
@@ -949,6 +982,13 @@ function setBotRunning(isRunning) {
     document.getElementById('btnStop').style.display = isRunning ? 'flex' : 'none';
 }
 
+function setActionBusy(isBusy) {
+    actionInFlight = isBusy;
+    document.getElementById('btnStart').disabled = isBusy;
+    document.getElementById('btnNow').disabled = isBusy;
+    document.getElementById('btnStop').disabled = isBusy;
+}
+
 // ─── Status & Steps ───
 function updateStatus(data) {
     const badge = document.getElementById('globalStatus');
@@ -984,7 +1024,15 @@ function updateStatus(data) {
     // Update detail text
     if (data.detail) {
         const isActive = !['idle','success','error'].includes(data.status);
-        detail.innerHTML = (isActive ? '<div class="spinner"></div>' : '') + `<span>${data.detail}</span>`;
+        detail.textContent = '';
+        if (isActive) {
+            const spinner = document.createElement('div');
+            spinner.className = 'spinner';
+            detail.appendChild(spinner);
+        }
+        const span = document.createElement('span');
+        span.textContent = data.detail;
+        detail.appendChild(span);
     }
 
     // Update steps
@@ -1020,7 +1068,7 @@ function resetSteps() {
         el.querySelector('.step-dot').textContent = i + 1;
     });
     document.querySelectorAll('.step-line').forEach(el => el.classList.remove('done'));
-    document.getElementById('statusDetail').innerHTML = '<span>准备就绪。请配置后点击"定时启动"。</span>';
+    document.getElementById('statusDetail').textContent = '准备就绪。请配置后点击"定时启动"。';
     document.getElementById('globalStatus').className = 'status-badge idle';
     document.getElementById('globalStatusText').textContent = '待命中';
 }
@@ -1029,6 +1077,7 @@ function resetSteps() {
 function appendLog(elementId, line) {
     const terminal = document.getElementById(elementId);
     if (!terminal) return;
+    line = String(line ?? '');
     const div = document.createElement('div');
     div.className = 'log-line';
 
@@ -1049,7 +1098,7 @@ function appendLog(elementId, line) {
         const detailsBody = parts.slice(1).join('|'); // Rejoin in case payload contains pipes
         const detailsHtml = `
             <details class="log-details">
-                <summary>${title}</summary>
+                <summary>${escapeHtml(title)}</summary>
                 <pre>${escapeHtml(detailsBody)}</pre>
             </details>
         `;
@@ -1066,7 +1115,7 @@ function appendLog(elementId, line) {
 }
 
 function escapeHtml(unsafe) {
-    return unsafe
+    return String(unsafe ?? '')
          .replace(/&/g, "&amp;")
          .replace(/</g, "&lt;")
          .replace(/>/g, "&gt;")
@@ -1076,7 +1125,13 @@ function escapeHtml(unsafe) {
 
 function clearLogs(elementId) {
     const terminal = document.getElementById(elementId);
-    if (terminal) terminal.innerHTML = '<div class="log-line info">日志已清空。</div>';
+    if (terminal) {
+        terminal.textContent = '';
+        const line = document.createElement('div');
+        line.className = 'log-line info';
+        line.textContent = '日志已清空。';
+        terminal.appendChild(line);
+    }
 }
 
 // ─── Live View & Recordings ───
@@ -1110,6 +1165,13 @@ function onRecordingReady(data) {
 
     // Refresh recordings list
     loadRecordings();
+}
+
+function onAuditReady(data) {
+    if (!data.file) return;
+    const url = '/audits/' + data.file;
+    appendLog('logTerminal', '[审计] 复盘报告已保存: ' + url);
+    showToast('复盘报告已保存: ' + data.file, 'success');
 }
 
 async function loadRecordings() {
@@ -1179,6 +1241,7 @@ function updateStepsDisplay(hasLogin) {
 
 // ─── Seats Display ───
 function showSeats(data) {
+    if (!data || !Array.isArray(data.centers)) return;
     // Remove existing seats table if any
     const existing = document.getElementById('seatsCard');
     if (existing) existing.remove();
@@ -1198,7 +1261,7 @@ function showSeats(data) {
             <div class="icon" style="background:rgba(16,185,129,0.15);color:var(--success)">🏫</div>
             考场座位信息
             <div style="flex:1"></div>
-            <span style="font-size:12px;color:var(--text-muted)">有座位: ${data.available.length} | 已满: ${data.full.length}</span>
+            <span style="font-size:12px;color:var(--text-muted)">有座位: ${(data.available || []).length} | 已满: ${(data.full || []).length}</span>
         </div>
         <div class="card-body" style="padding:0;overflow-x:auto">
             <table style="width:100%;border-collapse:collapse;font-size:13px">
@@ -1212,19 +1275,22 @@ function showSeats(data) {
                     </tr>
                 </thead>
                 <tbody>
-                    ${sortedCenters.map(c => `
+                    ${sortedCenters.map(c => {
+                        const seats = Number(c.seats) || 0;
+                        const status = c.status === 'available' ? 'available' : 'full';
+                        return `
                         <tr style="border-bottom:1px solid var(--border)">
-                            <td style="padding:10px 16px;font-weight:500">${escapeHtml(c.name)}</td>
-                            <td style="padding:10px 16px;color:var(--text-secondary);font-size:12px">${escapeHtml(c.address)}</td>
+                            <td style="padding:10px 16px;font-weight:500">${escapeHtml(c.name || '')}</td>
+                            <td style="padding:10px 16px;color:var(--text-secondary);font-size:12px">${escapeHtml(c.address || '')}</td>
                             ${hasDistance ? `<td style="padding:10px 16px;text-align:center;font-size:12px;color:var(--purple)">${c.distance != null ? c.distance.toFixed(1) + ' km' : '—'}</td>` : ''}
-                            <td style="padding:10px 16px;text-align:center;font-weight:600;color:${c.seats > 0 ? 'var(--success)' : 'var(--danger)'}">${c.seats > 0 ? c.seats : '—'}</td>
+                            <td style="padding:10px 16px;text-align:center;font-weight:600;color:${seats > 0 ? 'var(--success)' : 'var(--danger)'}">${seats > 0 ? seats : '—'}</td>
                             <td style="padding:10px 16px;text-align:center">
-                                <span style="padding:3px 10px;border-radius:12px;font-size:11px;font-weight:500;${c.status === 'available' ? 'background:rgba(16,185,129,0.15);color:var(--success)' : 'background:rgba(239,68,68,0.15);color:var(--danger)'}">
-                                    ${c.status === 'available' ? '잔여 ' + c.seats + '좌석' : '마감'}
+                                <span style="padding:3px 10px;border-radius:12px;font-size:11px;font-weight:500;${status === 'available' ? 'background:rgba(16,185,129,0.15);color:var(--success)' : 'background:rgba(239,68,68,0.15);color:var(--danger)'}">
+                                    ${status === 'available' ? '잔여 ' + seats + '좌석' : '마감'}
                                 </span>
                             </td>
                         </tr>
-                    `).join('')}
+                    `}).join('')}
                 </tbody>
             </table>
         </div>
@@ -1351,10 +1417,11 @@ function initMap() {
     // Restore saved location
     const savedLat = parseFloat(document.getElementById('userLat').value);
     const savedLng = parseFloat(document.getElementById('userLng').value);
-    if (savedLat && savedLng) setUserMarker(savedLat, savedLng);
+    if (Number.isFinite(savedLat) && Number.isFinite(savedLng)) setUserMarker(savedLat, savedLng);
 }
 
 function setUserMarker(lat, lng) {
+    if (!window.__map || !window.google) return;
     if (window.__userMarker) window.__userMarker.setMap(null);
     window.__userMarker = new google.maps.Marker({
         position: { lat, lng },
@@ -1394,11 +1461,12 @@ function clearLocation() {
 function getUserLocation() {
     const lat = parseFloat(document.getElementById('userLat').value);
     const lng = parseFloat(document.getElementById('userLng').value);
-    if (lat && lng) return { lat, lng };
+    if (Number.isFinite(lat) && Number.isFinite(lng)) return { lat, lng };
     return null;
 }
 
 function updateCenterMarkers(centers, userLocation) {
+    if (!window.__map || !window.google) return;
     // Clear old markers
     window.__centerMarkers.forEach(m => m.setMap(null));
     window.__centerMarkers = [];
@@ -1406,9 +1474,14 @@ function updateCenterMarkers(centers, userLocation) {
 
     const bounds = new google.maps.LatLngBounds();
     let nearestAvailable = null;
+    let hasBounds = false;
 
     for (const c of centers) {
-        const coords = c.lat && c.lng ? { lat: c.lat, lng: c.lng } : clientGeocode(c.address) || clientGeocode(c.name);
+        const lat = Number(c.lat);
+        const lng = Number(c.lng);
+        const coords = Number.isFinite(lat) && Number.isFinite(lng)
+            ? { lat, lng }
+            : clientGeocode(c.address) || clientGeocode(c.name);
         if (!coords) continue;
 
         const isAvailable = c.status === 'available';
@@ -1423,16 +1496,16 @@ function updateCenterMarkers(centers, userLocation) {
                 strokeColor: '#fff',
                 strokeWeight: 1,
             },
-            title: c.name,
+            title: c.name || '',
         });
 
         const distStr = c.distance != null ? `${c.distance.toFixed(1)} km` : '';
         marker.addListener('click', () => {
             window.__infoWindow.setContent(`
                 <div style="color:#000;font-size:13px;max-width:200px">
-                    <b>${c.name}</b><br>
-                    <span style="font-size:11px;color:#666">${c.address}</span><br>
-                    ${isAvailable ? `<span style="color:green">잔여 ${c.seats}좌석</span>` : '<span style="color:red">마감</span>'}
+                    <b>${escapeHtml(c.name || '')}</b><br>
+                    <span style="font-size:11px;color:#666">${escapeHtml(c.address || '')}</span><br>
+                    ${isAvailable ? `<span style="color:green">잔여 ${Number(c.seats) || 0}좌석</span>` : '<span style="color:red">마감</span>'}
                     ${distStr ? `<br><span style="color:#8b5cf6">${distStr}</span>` : ''}
                 </div>
             `);
@@ -1441,6 +1514,7 @@ function updateCenterMarkers(centers, userLocation) {
 
         window.__centerMarkers.push(marker);
         bounds.extend(coords);
+        hasBounds = true;
 
         if (isAvailable && c.distance != null) {
             if (!nearestAvailable || c.distance < nearestAvailable.distance) {
@@ -1452,6 +1526,7 @@ function updateCenterMarkers(centers, userLocation) {
     // Add user marker to bounds
     if (window.__userMarker) {
         bounds.extend(window.__userMarker.getPosition());
+        hasBounds = true;
     }
 
     // Draw line to nearest available center
@@ -1466,7 +1541,7 @@ function updateCenterMarkers(centers, userLocation) {
         });
     }
 
-    if (centers.length > 0) {
+    if (hasBounds) {
         window.__map.fitBounds(bounds, 40);
     }
 }
@@ -1474,7 +1549,7 @@ function updateCenterMarkers(centers, userLocation) {
 <script async defer src="https://maps.googleapis.com/maps/api/js?key=AIzaSyDxLgy-_V7yIPmu-knKA5fBUtzluZpPyG4&callback=initMap"></script>
 
 <div style="text-align:center; padding:24px 0 32px; border-top:1px solid var(--border); margin-top:24px; color:var(--text-muted); font-size:13px;">
-    <a href="https://github.com/coobabm/fuck-topik" target="_blank" rel="noopener" style="color:var(--text-secondary); text-decoration:none; transition:color .2s;" onmouseover="this.style.color='#f0c000'" onmouseout="this.style.color='var(--text-secondary)'">
+    <a href="https://github.com/kkkayye/fuck-topik" target="_blank" rel="noopener" style="color:var(--text-secondary); text-decoration:none; transition:color .2s;" onmouseover="this.style.color='#f0c000'" onmouseout="this.style.color='var(--text-secondary)'">
         <svg height="18" width="18" viewBox="0 0 16 16" fill="currentColor" style="vertical-align:middle; margin-right:6px;"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
         <strong>fuck-topik</strong>
     </a>

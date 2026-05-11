@@ -36,7 +36,7 @@ class BotManager extends EventEmitter {
     _createBot(account) {
         const bot = new TopikBot(account.userId);
 
-        const events = ['log', 'req_log', 'status', 'report', 'seats', 'screenshot', 'recording'];
+        const events = ['log', 'req_log', 'status', 'report', 'seats', 'screenshot', 'recording', 'audit'];
         for (const evt of events) {
             bot.on(evt, (data) => {
                 this.emit(evt, { accountId: account.userId, data });
@@ -50,11 +50,20 @@ class BotManager extends EventEmitter {
         return bot;
     }
 
+    async _cleanupBot(userId) {
+        const old = this.bots.get(userId);
+        if (!old) return;
+        try { await old.stop(); } catch (e) {}
+        this.bots.delete(userId);
+    }
+
     _buildConfig(account) {
         // Support both { userLocation: {lat,lng} } and { lat, lng } formats
         let userLocation = account.userLocation || null;
-        if (!userLocation && account.lat && account.lng) {
-            userLocation = { lat: account.lat, lng: account.lng };
+        const lat = Number(account.lat);
+        const lng = Number(account.lng);
+        if (!userLocation && Number.isFinite(lat) && Number.isFinite(lng)) {
+            userLocation = { lat, lng };
         }
         return {
             targetTime: this.globalConfig.targetTime,
@@ -77,15 +86,13 @@ class BotManager extends EventEmitter {
                 continue;
             }
             // Clean up any old stopped/errored bot instance
-            if (this.bots.has(account.userId)) {
-                const old = this.bots.get(account.userId);
-                try { await old.stop(); } catch(e) {}
-                this.bots.delete(account.userId);
-            }
+            await this._cleanupBot(account.userId);
             const bot = this._createBot(account);
             this.bots.set(account.userId, bot);
             const config = this._buildConfig(account);
-            bot.start(config);
+            bot.start(config).finally(() => {
+                this.emit('accounts_updated', this.getAccountList());
+            });
             results.push({ userId: account.userId, status: 'started' });
         }
         this.emit('accounts_updated', this.getAccountList());
@@ -100,10 +107,13 @@ class BotManager extends EventEmitter {
             throw new Error(`账户 ${userId} 已在运行中`);
         }
 
+        await this._cleanupBot(userId);
         const bot = this._createBot(account);
         this.bots.set(userId, bot);
         const config = this._buildConfig(account);
-        bot.start(config);
+        bot.start(config).finally(() => {
+            this.emit('accounts_updated', this.getAccountList());
+        });
         this.emit('accounts_updated', this.getAccountList());
         return { userId, status: 'started' };
     }
@@ -124,11 +134,14 @@ class BotManager extends EventEmitter {
             throw new Error(`账户 ${userId} 已在运行中`);
         }
 
+        await this._cleanupBot(userId);
         const bot = this._createBot(account);
         this.bots.set(userId, bot);
         const config = this._buildConfig(account);
         config.targetTime = new Date().toISOString();
-        bot.start(config);
+        bot.start(config).finally(() => {
+            this.emit('accounts_updated', this.getAccountList());
+        });
         this.emit('accounts_updated', this.getAccountList());
         return { userId, status: 'started' };
     }
@@ -153,6 +166,7 @@ class BotManager extends EventEmitter {
         const bot = this.bots.get(userId);
         if (!bot) throw new Error(`账户 ${userId} 没有运行中的 Bot`);
         await bot.stop();
+        this.bots.delete(userId);
         this.emit('accounts_updated', this.getAccountList());
         return { userId, status: 'stopped' };
     }

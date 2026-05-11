@@ -3,6 +3,7 @@ const { PuppeteerScreenRecorder } = require('puppeteer-screen-recorder');
 const EventEmitter = require('events');
 const path = require('path');
 const fs = require('fs');
+const { TriggerAudit, writeAuditFile } = require('./audit');
 
 // Korean region approximate coordinates for address-based geocoding
 const REGION_COORDS = [
@@ -58,11 +59,20 @@ class TopikBot extends EventEmitter {
         this.queueStartTime = null;
         this.queueRank = null;
         this.queueRankHistory = [];
+        this.queueReport = null;
         this.recorder = null;
         this.recordingFile = null;
         this.liveViewInterval = null;
+        this.sleepResolve = null;
+        this.dialogHandlerInstalled = false;
+        this.lastDialogMessage = '';
+        this.lastDialogAt = 0;
         this.serverOffset = 0;
         this.nfServerUrl = null;
+        this.audit = null;
+        this.auditFile = null;
+        this.auditFinalized = false;
+        this.auditDir = path.join(__dirname, 'audits');
     }
 
     log(msg) {
@@ -90,7 +100,12 @@ class TopikBot extends EventEmitter {
         }
         this.running = true;
         this.step = 0;
+        this.queueReport = null;
         this.config = config; // Store config for session checks during wait
+        this.audit = new TriggerAudit({ accountId: this.accountId });
+        this.auditFile = null;
+        this.auditFinalized = false;
+        this.audit.start(config);
 
         const hasLogin = !!(config.userId && config.userPwd);
         // New flow: 1.启动 → 2.预登录 → 3.安全验证 → 4.倒计时 → 5.排队 → 6.选考试 → 7.选考场
@@ -163,26 +178,37 @@ class TopikBot extends EventEmitter {
                 // Step 7: Select center
                 this.step = 7;
                 this.setStatus('selecting', '查询考场剩余座位...');
-                await this._selectCenter(config);
+                const seatLocked = await this._selectCenter(config);
 
                 if (!this.running) return;
+                if (!seatLocked) {
+                    this._finalizeAudit('seat_not_locked');
+                    return;
+                }
 
                 this.setStatus('success', '考位已锁定！请在浏览器中填写详细信息并支付。');
                 this.log('全自动流程完成！考位已锁定，请在浏览器中完成剩余信息填写和支付。');
+                this._finalizeAudit('seat_locked');
             } else {
                 this.setStatus('success', '已到达登录页！请在浏览器中手动继续。');
                 this.log('自动排队完成！浏览器已保持打开状态，快去登录吧！');
+                this._finalizeAudit('queue_success_manual_login');
             }
 
         } catch (err) {
             if (this.running) {
                 this.log(`错误: ${err.message}`);
                 this.setStatus('error', err.message);
+                this._finalizeAudit('error', { error: err.message });
             } else {
                 this.log(`已停止 (忽略错误: ${err.message})`);
+                this._finalizeAudit('stopped', { error: err.message });
             }
         } finally {
             this.running = false;
+            this._stopLiveView();
+            this._clearSleep();
+            this._finalizeAudit(this.auditFinalized ? undefined : 'stopped');
         }
     }
 
@@ -190,10 +216,8 @@ class TopikBot extends EventEmitter {
         this.log('正在停止 Bot...');
         this.running = false;
         this._stopLiveView();
-        if (this.timer) {
-            clearTimeout(this.timer);
-            this.timer = null;
-        }
+        this._clearSleep();
+        this._finalizeAudit('stopped');
         if (this.recorder) {
             try { await this.recorder.stop(); } catch(e) {}
             if (this.recordingFile) {
@@ -214,6 +238,75 @@ class TopikBot extends EventEmitter {
             this.page = null;
         }
         this.setStatus('idle', '已停止');
+    }
+
+    _finalizeAudit(status, extra = {}) {
+        if (!this.audit || this.auditFinalized || !status) return;
+        try {
+            this.audit.finish({
+                status,
+                finalUrl: this.page ? this.page.url() : '',
+                report: this.queueReport || null,
+                ...extra,
+            });
+            this.auditFile = writeAuditFile(this.audit.toJSON(), this.auditDir);
+            this.auditFinalized = true;
+            this.log(`审计报告已保存: ${this.auditFile}`);
+            this.emit('audit', { accountId: this.accountId, file: path.basename(this.auditFile), path: this.auditFile });
+        } catch (e) {
+            this.log(`审计报告保存失败: ${e.message}`);
+        }
+    }
+
+    async _saveAuditScreenshot(label) {
+        if (!this.audit || !this.page) return null;
+        try {
+            const screenshotDir = path.join(this.auditDir, 'screenshots');
+            fs.mkdirSync(screenshotDir, { recursive: true });
+            const filename = `${this.audit.toJSON().runId}-${label}.jpg`;
+            const file = path.join(screenshotDir, filename);
+            await this.page.screenshot({ path: file, type: 'jpeg', quality: 70, fullPage: false });
+            this.audit.recordScreenshot(label, file);
+            return file;
+        } catch (e) {
+            this.audit.event('screenshot_failed', { label, error: e.message });
+            return null;
+        }
+    }
+
+    async _collectBrowserTriggerInfo() {
+        if (!this.page) return null;
+        try {
+            return await this.page.evaluate(() => ({
+                channel: window.__triggerChannel || null,
+                preClickTimestamp: window.__preClickTimestamp || null,
+                normalClickTimestamp: window.__normalClickTimestamp || null,
+                preClickPerfNow: window.__preClickPerfNow || null,
+                normalClickPerfNow: window.__normalClickPerfNow || null,
+                preFired: window.__preClickFired === true,
+                normalFired: window.__normalClickFired === true,
+                triggerFired: window.__triggerFired === true,
+                triggerError: window.__triggerError || null,
+                timerPlan: window.__auditTimerPlan || null,
+                url: location.href,
+                observedAt: Date.now(),
+                observedPerfNow: performance.now(),
+            }));
+        } catch (e) {
+            return { error: e.message, observedAt: Date.now() };
+        }
+    }
+
+    _clearSleep() {
+        if (this.timer) {
+            clearTimeout(this.timer);
+            this.timer = null;
+        }
+        if (this.sleepResolve) {
+            const resolve = this.sleepResolve;
+            this.sleepResolve = null;
+            resolve();
+        }
     }
 
     // ─── Optimization 1: Multi-sample time sync with IQR outlier filtering ───
@@ -245,6 +338,16 @@ class TopikBot extends EventEmitter {
         if (results.length === 0) {
             this.log('对时全部失败，使用本地时间');
             this.serverOffset = 0;
+            if (this.audit) {
+                this.audit.setTimeSync({
+                    syncUrl,
+                    samples: [],
+                    filteredSamples: [],
+                    selected: null,
+                    serverOffset: this.serverOffset,
+                    error: 'all_samples_failed',
+                });
+            }
             return;
         }
 
@@ -266,6 +369,16 @@ class TopikBot extends EventEmitter {
         const pool = filtered.length > 0 ? filtered : results;
         const best = pool.reduce((a, b) => a.rtt < b.rtt ? a : b);
         this.serverOffset = best.offset;
+        if (this.audit) {
+            this.audit.setTimeSync({
+                syncUrl,
+                samples: results,
+                filteredSamples: pool,
+                removedSamples: removed,
+                selected: best,
+                serverOffset: this.serverOffset,
+            });
+        }
         this.log(`对时完成: 最佳 RTT=${best.rtt}ms, 本地比服务器 ${best.offset > 0 ? '快' : '慢'} ${Math.abs(best.offset).toFixed(0)}ms (有效采样: ${pool.length}/${results.length})`);
     }
 
@@ -318,11 +431,13 @@ class TopikBot extends EventEmitter {
 
         this.log('  预热 TCP+TLS 连接...');
         const warmups = targets.map(async (url) => {
+            let hostname = url;
             try {
+                hostname = new URL(url).hostname;
                 await axios.head(url, { timeout: 5000, maxRedirects: 0, validateStatus: () => true });
-                this.log(`    预热成功: ${new URL(url).hostname}`);
+                this.log(`    预热成功: ${hostname}`);
             } catch (e) {
-                this.log(`    预热跳过: ${new URL(url).hostname} (${e.code || e.message})`);
+                this.log(`    预热跳过: ${hostname} (${e.code || e.message})`);
             }
         });
         await Promise.allSettled(warmups);
@@ -334,9 +449,23 @@ class TopikBot extends EventEmitter {
         const serverNow = Date.now() - this.serverOffset;
         const normalRemaining = targetMs - serverNow;
         const preClickRemaining = preClickMs > 0 ? (targetMs - preClickMs) - serverNow : -1;
+        const injectedAt = Date.now();
+        const timingPlan = {
+            targetMs,
+            preClickMs,
+            plannedPreClickMs: preClickMs > 0 ? targetMs - preClickMs : null,
+            plannedNormalMs: targetMs,
+            injectedAt,
+            serverOffset: this.serverOffset,
+            normalRemaining,
+            preClickRemaining,
+        };
 
         if (normalRemaining <= 0) {
             this.log('目标时间已过，跳过定时器注入，直接触发');
+            if (this.audit) {
+                this.audit.event('timer_injection_skipped', timingPlan);
+            }
             return;
         }
 
@@ -348,11 +477,18 @@ class TopikBot extends EventEmitter {
             this.log(`注入单次定时器: ${normalRemaining}ms 后触发`);
         }
 
-        await this.page.evaluate((normalMs, preMs, hasPreClick) => {
+        await this.page.evaluate((normalMs, preMs, hasPreClick, browserPlan) => {
+            window.__auditTimerPlan = {
+                ...browserPlan,
+                browserInjectedDateNow: Date.now(),
+                browserInjectedPerfNow: performance.now(),
+            };
             window.__preClickFired = false;
             window.__normalClickFired = false;
             window.__preClickTimestamp = null;
             window.__normalClickTimestamp = null;
+            window.__preClickPerfNow = null;
+            window.__normalClickPerfNow = null;
             window.__triggerFired = false;
             window.__triggerChannel = null; // 'pre' or 'normal'
             window.__triggerError = null;
@@ -364,9 +500,11 @@ class TopikBot extends EventEmitter {
                         if (channel === 'pre') {
                             window.__preClickFired = true;
                             window.__preClickTimestamp = Date.now();
+                            window.__preClickPerfNow = performance.now();
                         } else {
                             window.__normalClickFired = true;
                             window.__normalClickTimestamp = Date.now();
+                            window.__normalClickPerfNow = performance.now();
                         }
                         if (!window.__triggerFired) {
                             window.__triggerFired = true;
@@ -403,18 +541,22 @@ class TopikBot extends EventEmitter {
             // Schedule normal click
             busyWaitAndFire(normalMs, 'normal');
 
-        }, normalRemaining, preClickRemaining, preClickMs > 0);
+        }, normalRemaining, preClickRemaining, preClickMs > 0, timingPlan);
 
+        if (this.audit) {
+            this.audit.setTimingPlan(timingPlan);
+        }
         this.log('  浏览器双触发定时器已注入');
     }
 
     // ─── Main wait loop (rewritten) ───
     async _waitForTime(targetTimeStr, earlyMs = 0) {
-        const rawTargetMs = new Date(targetTimeStr).getTime();
-        const targetMs = rawTargetMs - earlyMs;
-        this.log(`目标时间: ${new Date(rawTargetMs).toLocaleString('ko-KR')}`);
-        if (earlyMs > 0) {
-            this.log(`提前量: ${earlyMs}ms → 实际触发时间: ${new Date(targetMs).toLocaleString('ko-KR')}.${targetMs % 1000}ms`);
+        const targetMs = new Date(targetTimeStr).getTime();
+        const preClickMs = Math.max(0, Number(earlyMs) || 0);
+        this.log(`目标时间: ${new Date(targetMs).toLocaleString('ko-KR')}`);
+        if (preClickMs > 0) {
+            const preClickAt = targetMs - preClickMs;
+            this.log(`提前量: ${preClickMs}ms → 预点击时间: ${new Date(preClickAt).toLocaleString('ko-KR')}.${preClickAt % 1000}ms`);
         }
 
         // Optimization 1: Multi-sample time sync
@@ -554,9 +696,9 @@ class TopikBot extends EventEmitter {
             }
 
             // ── T-(earlyMs+3)s or T-3s: Inject browser-side precision timer (CORE) ──
-            const injectAt = Math.max(3000, (earlyMs || 0) + 3000);
+            const injectAt = Math.max(3000, preClickMs + 3000);
             if (!timerInjectedAt3s && remaining <= injectAt && remaining > (injectAt - 1000)) {
-                await this._injectPrecisionTimer(targetMs, earlyMs || 0);
+                await this._injectPrecisionTimer(targetMs, preClickMs);
                 timerInjectedAt3s = true;
 
                 // Start recording
@@ -605,7 +747,7 @@ class TopikBot extends EventEmitter {
             headless: false,
             turnstile: true,
             connectOption: {},
-            disableXvfb: false,
+            disableXvfb: process.env.USE_XVFB === '1' ? false : true,
             args: ['--no-sandbox', '--disable-setuid-sandbox', '--ignore-certificate-errors', '--window-size=1280,900']
         });
 
@@ -632,12 +774,18 @@ class TopikBot extends EventEmitter {
                 const url = response.url();
 
                 if (url.includes('login.do')) {
+                    if (this.audit) {
+                        this.audit.recordNetwork({ url, status: response.status(), kind: 'login_redirect' });
+                    }
                     this.reqLog(`[最终网关] 成功捕获登录页重定向:|${url}`);
                 }
 
                 if (url.includes('devy.kr') || url.includes('NetFunnel') || url.includes('ts.wseq')) {
                     if (response.status() === 200) {
                         const text = await response.text();
+                        if (this.audit) {
+                            this.audit.recordNetwork({ url, status: response.status(), kind: 'queue_response', preview: text });
+                        }
                         this.reqLog(`[网络监控] 捕获到排队请求: ${url.split('?')[0]}...|URL:\n${url}\n\nPayload:\n${text}`);
 
                         if (text.includes('NetFunnel') && (text.includes('key=') || text.includes('WG_TOKEN') || text.includes('sid='))) {
@@ -645,6 +793,9 @@ class TopikBot extends EventEmitter {
                             this.log('   底层放行指令已获取，正在直接跳入登录页！');
                         }
                     } else {
+                        if (this.audit) {
+                            this.audit.recordNetwork({ url, status: response.status(), kind: 'queue_response' });
+                        }
                         this.reqLog(`[网络监控] 捕获到排队请求: ${url.split('?')[0]}... (状态: ${response.status()})|URL:\n${url}`);
                     }
                 }
@@ -752,6 +903,12 @@ class TopikBot extends EventEmitter {
     async _clickRegistrationButton() {
         this.log('准备触发 NetFUNNEL 排队...');
         this.queueStartTime = Date.now();
+        if (this.audit) {
+            this.audit.event('trigger_flow_started', {
+                url: this.page ? this.page.url() : '',
+                queueStartTime: this.queueStartTime,
+            });
+        }
 
         // Verify Turnstile token exists before triggering
         let hasToken = false;
@@ -772,6 +929,12 @@ class TopikBot extends EventEmitter {
             }
         }
         this.log(hasToken ? '✅ Turnstile Token 已确认' : '⚠️ 无 Token，仍尝试触发');
+        if (this.audit) {
+            this.audit.event('turnstile_checked_before_trigger', {
+                hasToken,
+                url: this.page ? this.page.url() : '',
+            });
+        }
 
         // Check if browser timer already fired (pre-click or normal)
         let alreadyFired = false;
@@ -782,25 +945,43 @@ class TopikBot extends EventEmitter {
         if (alreadyFired) {
             const channel = await this.page.evaluate(() => window.__triggerChannel).catch(() => 'unknown');
             this.log(`✅ 浏览器定时器已触发 (${channel === 'pre' ? '⚡ 预点击通道' : '🎯 正常点击通道'})`);
+            if (this.audit) {
+                const browserTrigger = await this._collectBrowserTriggerInfo();
+                this.audit.recordBrowserTrigger(browserTrigger || { triggerFired: true, channel });
+                this.audit.recordNodeFallback({
+                    skipped: true,
+                    attemptedAt: Date.now(),
+                    reason: 'browser_timer_already_fired',
+                });
+            }
         } else {
             this.log('浏览器定时器未触发，Node.js 备份触发...');
+            const fallback = {
+                skipped: false,
+                attemptedAt: Date.now(),
+                urlBefore: this.page ? this.page.url() : '',
+            };
             try {
                 await this.page.evaluate(() => {
                     if (typeof startWebGate === 'function') startWebGate(823);
                 });
+                fallback.completedAt = Date.now();
+                fallback.success = true;
+                fallback.urlAfter = this.page ? this.page.url() : '';
                 this.log('  Node.js 备份触发完成');
             } catch (e) {
+                fallback.completedAt = Date.now();
+                fallback.success = false;
+                fallback.error = e.message;
                 this.log(`  触发失败: ${e.message}`);
             }
+            if (this.audit) {
+                this.audit.recordNodeFallback(fallback);
+                const browserTrigger = await this._collectBrowserTriggerInfo();
+                this.audit.recordBrowserTrigger(browserTrigger || {});
+            }
         }
-
-        // Fire-and-forget: direct HTTP to NF server (speed boost)
-        if (this.nfServerUrl) {
-            this.log('  直接 HTTP 请求 NF 服务器 (加速)...');
-            try {
-                axios.get(this.nfServerUrl, { timeout: 3000 }).catch(() => {});
-            } catch (e) { /* ignore */ }
-        }
+        await this._saveAuditScreenshot('after-trigger');
 
         // Wait for redirect to login.do (queue monitoring)
         this.log('等待 WebGate 排队系统响应 (最大 10 分钟)...');
@@ -830,12 +1011,20 @@ class TopikBot extends EventEmitter {
                         }
                     } catch(e) {}
                     this.log(`排队成功！到达登录页${triggerInfo}: ${url}`);
+                    if (this.audit) {
+                        this.audit.event('queue_success', { url, page: 'login' });
+                    }
+                    await this._saveAuditScreenshot('queue-success');
                     this._emitReport();
                     this._stopRecording();
                     return;
                 }
                 if (!url.includes('cdn.topik.go.kr')) {
                     this.log(`排队成功！到达最终页面: ${url}`);
+                    if (this.audit) {
+                        this.audit.event('queue_success', { url, page: 'final' });
+                    }
+                    await this._saveAuditScreenshot('queue-success');
                     this._emitReport();
                     this._stopRecording();
                     return;
@@ -913,6 +1102,10 @@ class TopikBot extends EventEmitter {
                 const newUrl = this.page.url();
                 if (newUrl.includes('login.do') || (newUrl.includes('register.topik.go.kr') && !newUrl.includes('cdn'))) {
                     this.log(`排队成功！到达最终页面: ${newUrl}`);
+                    if (this.audit) {
+                        this.audit.event('queue_success', { url: newUrl, page: 'final_after_context_change' });
+                    }
+                    await this._saveAuditScreenshot('queue-success');
                     this._emitReport();
                     this._stopRecording();
                     return;
@@ -924,20 +1117,98 @@ class TopikBot extends EventEmitter {
         }
 
         this._stopRecording();
+        if (this.audit) {
+            this.audit.event('queue_timeout', { url: this.page ? this.page.url() : '' });
+            await this._saveAuditScreenshot('queue-timeout');
+        }
         throw new Error('WebGate 排队超时 (10分钟)');
     }
 
     // ─── Step 2: Pre-Login (before queue, to save time) ───
 
+    _installDialogHandler() {
+        if (!this.page || this.dialogHandlerInstalled) return;
+        this.dialogHandlerInstalled = true;
+        this.page.on('dialog', async (dialog) => {
+            const message = dialog.message();
+            this.lastDialogMessage = message;
+            this.lastDialogAt = Date.now();
+            this.log(`  弹窗 [${dialog.type()}]: ${message.substring(0, 100)}`);
+            try { await dialog.accept(); } catch (e) {}
+        });
+    }
+
+    _consumeDialogSince(ts) {
+        if (this.lastDialogAt >= ts && this.lastDialogMessage) {
+            const message = this.lastDialogMessage;
+            this.lastDialogMessage = '';
+            this.lastDialogAt = 0;
+            return message;
+        }
+        return null;
+    }
+
+    _isCredentialError(message) {
+        return /아이디|패스워드|password|id/i.test(message || '');
+    }
+
+    async _submitLoginAndWait(maxSeconds = 15) {
+        const submittedAt = Date.now();
+        this.log('  点击登录...');
+        await this.page.evaluate(() => {
+            if (typeof login === 'function') {
+                login();
+                return;
+            }
+            const submit = document.querySelector('button[type="submit"], input[type="submit"], .login button, a[onclick*="login"]');
+            if (submit) submit.click();
+        });
+        this.log('  已点击登录，等待响应...');
+
+        for (let i = 0; i < maxSeconds && this.running; i++) {
+            await this._sleep(1000);
+            const dialogMessage = this._consumeDialogSince(submittedAt);
+            if (dialogMessage) {
+                return {
+                    success: false,
+                    error: dialogMessage,
+                    credentialError: this._isCredentialError(dialogMessage),
+                };
+            }
+
+            const url = this.page.url();
+            if (url.includes('main.do')) {
+                return { success: true };
+            }
+
+            try {
+                const alertText = await this.page.evaluate(() => {
+                    const swal = document.querySelector('.swal2-popup');
+                    if (swal && swal.offsetParent !== null) return swal.innerText;
+                    return null;
+                });
+                if (alertText) {
+                    await this.page.evaluate(() => {
+                        const b = document.querySelector('.swal2-confirm');
+                        if (b) b.click();
+                    });
+                    return {
+                        success: false,
+                        error: alertText,
+                        credentialError: /아이디|패스워드|password|id/i.test(alertText),
+                    };
+                }
+            } catch (e) { /* ignore transient page changes */ }
+        }
+
+        return { success: false, timeout: true, error: `登录响应超时 (${maxSeconds}s)` };
+    }
+
     async _preLogin(config, maxRetries = 3) {
         this.log('🔐 提前登录 register.topik.go.kr ...');
         this.log(`   (最多尝试 ${maxRetries} 次，排队前先登录，排队后直接进入选考页面)`);
 
-        // Handle native browser dialogs (set once)
-        this.page.on('dialog', async (dialog) => {
-            this.log(`  弹窗 [${dialog.type()}]: ${dialog.message().substring(0, 100)}`);
-            await dialog.accept();
-        });
+        this._installDialogHandler();
 
         for (let attempt = 1; attempt <= maxRetries; attempt++) {
             if (!this.running) return;
@@ -1006,48 +1277,18 @@ class TopikBot extends EventEmitter {
                 // Wait before clicking login
                 await this._sleep(1000);
 
-                // Click login (double click)
-                this.log('  点击登录 (双击)...');
-                await this.page.evaluate(() => {
-                    if (typeof login === 'function') login();
-                });
-                await this._sleep(300);
-                await this.page.evaluate(() => {
-                    if (typeof login === 'function') login();
-                });
-                this.log('  已点击登录，等待响应...');
-
-                // Wait for navigation to main.do (max 15s)
-                let loginSuccess = false;
-                for (let i = 0; i < 15 && this.running; i++) {
-                    await this._sleep(1000);
-                    const url = this.page.url();
-                    if (url.includes('main.do')) {
-                        this.log(`  ✅ 预登录成功！(第 ${attempt} 次尝试) Session 已建立`);
-                        this.log('  当前 Cookie 将在排队后自动生效');
-                        return; // Success!
-                    }
-                    // Check for login error alerts
-                    try {
-                        const alertText = await this.page.evaluate(() => {
-                            const swal = document.querySelector('.swal2-popup');
-                            if (swal && swal.offsetParent !== null) return swal.innerText;
-                            return null;
-                        });
-                        if (alertText) {
-                            this.log(`  ⚠️ 登录错误: ${alertText.substring(0, 100)}`);
-                            // Dismiss alert
-                            await this.page.evaluate(() => {
-                                const b = document.querySelector('.swal2-confirm');
-                                if (b) b.click();
-                            });
-                            await this._sleep(1000);
-                            break; // Break inner loop, retry outer loop
-                        }
-                    } catch (e) { /* ignore */ }
+                const result = await this._submitLoginAndWait(15);
+                if (result.success) {
+                    this.log(`  ✅ 预登录成功！(第 ${attempt} 次尝试) Session 已建立`);
+                    this.log('  当前 Cookie 将在排队后自动生效');
+                    return;
                 }
-
-                if (loginSuccess) return;
+                if (result.error) {
+                    this.log(`  ⚠️ 登录错误: ${result.error.substring(0, 100)}`);
+                }
+                if (result.credentialError) {
+                    throw new Error('TOPIK 登录失败: ID 或密码不正确。请手动确认账号密码，或清空账号密码改为排队后手动登录。');
+                }
 
                 // If not the last attempt, wait before retrying
                 if (attempt < maxRetries) {
@@ -1058,19 +1299,23 @@ class TopikBot extends EventEmitter {
 
             } catch (e) {
                 this.log(`  登录尝试 ${attempt} 出错: ${e.message}`);
+                if (e.message.startsWith('TOPIK 登录失败')) {
+                    throw e;
+                }
                 if (attempt < maxRetries) {
                     await this._sleep(3000);
                 }
             }
         }
 
-        this.log('⚠️ 预登录全部失败，但不影响后续流程，排队后会再次尝试');
+        throw new Error('预登录失败，请检查网络、账号状态或清空账号密码后手动登录');
     }
 
     // ─── Step 5 (fallback): Auto Login (if pre-login session expired) ───
 
     async _doLogin(config) {
         this.log('自动登录 register.topik.go.kr (最多 3 次重试)...');
+        this._installDialogHandler();
 
         for (let attempt = 1; attempt <= 3; attempt++) {
             if (!this.running) return;
@@ -1125,42 +1370,16 @@ class TopikBot extends EventEmitter {
 
             await this._sleep(1000);
 
-            // Click login (double click)
-            this.log('  点击登录 (双击)...');
-            await this.page.evaluate(() => {
-                if (typeof login === 'function') login();
-            });
-            await this._sleep(300);
-            await this.page.evaluate(() => {
-                if (typeof login === 'function') login();
-            });
-            this.log('  已点击登录，等待响应...');
-
-            // Wait for navigation to main.do (max 15s)
-            for (let i = 0; i < 15 && this.running; i++) {
-                await this._sleep(1000);
-                const url = this.page.url();
-                if (url.includes('main.do')) {
-                    this.log(`  ✅ 登录成功！(第 ${attempt} 次尝试)`);
-                    return;
-                }
-                // Check for login error alerts
-                try {
-                    const alertText = await this.page.evaluate(() => {
-                        const swal = document.querySelector('.swal2-popup');
-                        if (swal && swal.offsetParent !== null) return swal.innerText;
-                        return null;
-                    });
-                    if (alertText) {
-                        this.log(`  ⚠️ 登录错误: ${alertText.substring(0, 100)}`);
-                        await this.page.evaluate(() => {
-                            const b = document.querySelector('.swal2-confirm');
-                            if (b) b.click();
-                        });
-                        await this._sleep(1000);
-                        break; // Retry
-                    }
-                } catch (e) { /* ignore */ }
+            const result = await this._submitLoginAndWait(15);
+            if (result.success) {
+                this.log(`  ✅ 登录成功！(第 ${attempt} 次尝试)`);
+                return;
+            }
+            if (result.error) {
+                this.log(`  ⚠️ 登录错误: ${result.error.substring(0, 100)}`);
+            }
+            if (result.credentialError) {
+                throw new Error('TOPIK 登录失败: ID 或密码不正确。请手动确认账号密码。');
             }
 
             if (attempt < 3) {
@@ -1392,13 +1611,13 @@ class TopikBot extends EventEmitter {
 
         // Enrich centers with distance if userLocation is set
         const userLoc = config.userLocation;
-        if (userLoc && userLoc.lat && userLoc.lng) {
+        if (userLoc && Number.isFinite(Number(userLoc.lat)) && Number.isFinite(Number(userLoc.lng))) {
             for (const c of centers) {
                 const coords = geocodeByKeyword(c.address) || geocodeByKeyword(c.name);
                 if (coords) {
                     c.lat = coords.lat;
                     c.lng = coords.lng;
-                    c.distance = haversineDistance(userLoc.lat, userLoc.lng, coords.lat, coords.lng);
+                    c.distance = haversineDistance(Number(userLoc.lat), Number(userLoc.lng), coords.lat, coords.lng);
                 } else {
                     c.distance = null;
                 }
@@ -1406,13 +1625,26 @@ class TopikBot extends EventEmitter {
         }
 
         this.emit('seats', { accountId: this.accountId, centers, available, full, userLocation: userLoc || null });
+        if (this.audit) {
+            this.audit.event('centers_scraped', {
+                total: centers.length,
+                available: available.length,
+                full: full.length,
+                availablePreview: available.slice(0, 10).map(c => ({
+                    name: c.name,
+                    seats: c.seats,
+                    address: c.address,
+                    distance: c.distance,
+                })),
+            });
+        }
 
         // ── Selection priority: distance (if userLocation) > preferredCenters > Seoul > most seats ──
         const preferred = config.preferredCenters || [];
         let selectedCenter = null;
 
         // 0. Distance-based: sort by nearest if userLocation is set
-        if (userLoc && userLoc.lat && userLoc.lng) {
+        if (userLoc && Number.isFinite(Number(userLoc.lat)) && Number.isFinite(Number(userLoc.lng))) {
             const withDistance = available.filter(c => c.distance != null);
             if (withDistance.length > 0) {
                 withDistance.sort((a, b) => a.distance - b.distance);
@@ -1456,11 +1688,20 @@ class TopikBot extends EventEmitter {
         if (!selectedCenter) {
             this.log('所有考场均已满员，浏览器保持打开供手动操作');
             this.setStatus('success', '所有考场已满，请在浏览器中手动查看');
-            return;
+            if (this.audit) this.audit.event('center_not_selected', { reason: 'all_full' });
+            return false;
         }
 
         // ── Click the selected center ──
         this.log(`  选择考场: ${selectedCenter.name} (剩余 ${selectedCenter.seats} 座)`);
+        if (this.audit) {
+            this.audit.event('center_selected', {
+                name: selectedCenter.name,
+                address: selectedCenter.address,
+                seats: selectedCenter.seats,
+                distance: selectedCenter.distance,
+            });
+        }
 
         const clickResult = await this.page.evaluate((centerName) => {
             // Strategy 1: find onclick=selExmr element containing the center name
@@ -1488,7 +1729,8 @@ class TopikBot extends EventEmitter {
             this.log(`  考场选择成功: ${clickResult}`);
         } else {
             this.log(`  未能自动点击考场，请在浏览器中手动选择: ${selectedCenter.name}`);
-            return;
+            if (this.audit) this.audit.event('center_click_failed', { name: selectedCenter.name });
+            return false;
         }
 
         await this._sleep(2000);
@@ -1512,12 +1754,16 @@ class TopikBot extends EventEmitter {
             const url = this.page.url();
             if (url.includes('enterInfo.do')) {
                 this.log('  考位已锁定！进入 STEP03 (详细信息填写页)');
-                return;
+                if (this.audit) this.audit.event('seat_locked', { url });
+                await this._saveAuditScreenshot('seat-locked');
+                return true;
             }
             const bodyText = await this.page.evaluate(() => document.body.innerText.substring(0, 500));
             if (bodyText.includes('STEP03') && bodyText.includes('현재는')) {
                 this.log('  考位已锁定！进入 STEP03 (详细信息填写页)');
-                return;
+                if (this.audit) this.audit.event('seat_locked', { url, detectedBy: 'body_text' });
+                await this._saveAuditScreenshot('seat-locked');
+                return true;
             }
             // Handle alerts
             try {
@@ -1528,6 +1774,11 @@ class TopikBot extends EventEmitter {
             } catch (e) { /* ignore */ }
         }
         this.log('  等待 STEP03 超时，请在浏览器中检查');
+        if (this.audit) {
+            this.audit.event('seat_lock_timeout', { url: this.page ? this.page.url() : '' });
+            await this._saveAuditScreenshot('seat-lock-timeout');
+        }
+        return false;
     }
 
     _emitReport() {
@@ -1566,12 +1817,22 @@ class TopikBot extends EventEmitter {
         }
         this.log('═══════════════════════════════════════');
 
+        this.queueReport = report;
+        if (this.audit) {
+            this.audit.event('queue_report', report);
+        }
         this.emit('report', report);
+        return report;
     }
 
     _sleep(ms) {
         return new Promise(resolve => {
-            this.timer = setTimeout(resolve, ms);
+            this.sleepResolve = resolve;
+            this.timer = setTimeout(() => {
+                this.timer = null;
+                this.sleepResolve = null;
+                resolve();
+            }, ms);
         });
     }
 }

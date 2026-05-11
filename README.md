@@ -108,7 +108,7 @@ TOPIK 韩国境内报名的痛点：
 ### 1. 克隆 & 安装
 
 ```bash
-git clone https://github.com/coobabm/fuck-topik.git
+git clone https://github.com/kkkayye/fuck-topik.git
 cd fuck-topik
 npm install
 ```
@@ -286,7 +286,7 @@ puppeteer-real-browser 会自动处理。如果反复失败，可能是 Chrome �
 
 如果这个项目帮到了你，请点个 ⭐ Star 让更多人看到！
 
-[![Star History Chart](https://api.star-history.com/svg?repos=coobabm/fuck-topik&type=Date)](https://star-history.com/#coobabm/fuck-topik&Date)
+[![Star History Chart](https://api.star-history.com/svg?repos=kkkayye/fuck-topik&type=Date)](https://star-history.com/#kkkayye/fuck-topik&Date)
 
 ## License
 

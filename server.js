@@ -13,13 +13,15 @@ const wss = new WebSocket.Server({ server });
 
 const CONFIG_PATH = path.join(__dirname, 'config.json');
 const ACCOUNTS_PATH = path.join(__dirname, 'accounts.json');
-const PORT = 3000;
+const PORT = process.env.PORT || 3000;
+const HOST = process.env.HOST || '127.0.0.1';
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 } });
 
-app.use(express.json());
+app.use(express.json({ limit: '1mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 app.use('/recordings', express.static(path.join(__dirname, 'recordings')));
+app.use('/audits', express.static(path.join(__dirname, 'audits')));
 
 const manager = new BotManager();
 
@@ -30,7 +32,7 @@ function broadcast(type, data) {
     });
 }
 
-const botEvents = ['log', 'req_log', 'status', 'report', 'seats', 'screenshot', 'recording'];
+const botEvents = ['log', 'req_log', 'status', 'report', 'seats', 'screenshot', 'recording', 'audit'];
 for (const evt of botEvents) {
     manager.on(evt, (payload) => {
         // BotManager wraps as { accountId, data: <original> }
@@ -61,10 +63,51 @@ function saveAccounts(accounts) {
     manager.setAccounts(accounts);
 }
 
+function normalizeLocation(location) {
+    if (!location) return null;
+    const lat = Number(location.lat);
+    const lng = Number(location.lng);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+    return { lat, lng };
+}
+
+function normalizeConfig(config) {
+    const earlyMs = Math.max(0, Math.min(5000, Number.parseInt(config.earlyMs, 10) || 0));
+    return {
+        targetTime: config.targetTime || '',
+        userId: (config.userId || '').trim(),
+        userPwd: config.userPwd || '',
+        engName: (config.engName || '').trim(),
+        examType: config.examType === 'I' ? 'I' : 'II',
+        earlyMs,
+        preferredCenters: Array.isArray(config.preferredCenters)
+            ? config.preferredCenters.map(s => String(s).trim()).filter(Boolean)
+            : [],
+        userLocation: normalizeLocation(config.userLocation),
+    };
+}
+
+function accountFromConfig(config) {
+    const normalized = normalizeConfig(config);
+    const hasLogin = !!(normalized.userId && normalized.userPwd);
+    const acc = {
+        userId: normalized.userId || 'manual',
+        userPwd: hasLogin ? normalized.userPwd : '',
+        engName: normalized.engName,
+        examType: normalized.examType,
+        preferredCenters: normalized.preferredCenters,
+    };
+    if (normalized.userLocation) {
+        acc.lat = normalized.userLocation.lat;
+        acc.lng = normalized.userLocation.lng;
+    }
+    return acc;
+}
+
 function loadGlobalConfig() {
     try {
         if (fs.existsSync(CONFIG_PATH)) {
-            const config = JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf-8'));
+            const config = normalizeConfig(JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf-8')));
             manager.setGlobalConfig(config);
             return config;
         }
@@ -73,7 +116,10 @@ function loadGlobalConfig() {
 }
 
 loadAccounts();
-loadGlobalConfig();
+const initialConfig = loadGlobalConfig();
+if (fs.existsSync(CONFIG_PATH)) {
+    saveAccounts([accountFromConfig(initialConfig)]);
+}
 
 app.get('/api/config', (req, res) => {
     try {
@@ -88,8 +134,10 @@ app.get('/api/config', (req, res) => {
 
 app.post('/api/config', (req, res) => {
     try {
-        fs.writeFileSync(CONFIG_PATH, JSON.stringify(req.body, null, 2));
-        manager.setGlobalConfig(req.body);
+        const config = normalizeConfig(req.body || {});
+        fs.writeFileSync(CONFIG_PATH, JSON.stringify(config, null, 2));
+        manager.setGlobalConfig(config);
+        saveAccounts([accountFromConfig(config)]);
         res.json({ success: true });
     } catch (e) {
         res.status(500).json({ error: e.message });
@@ -248,28 +296,36 @@ app.get('/api/recordings', (req, res) => {
     }
 });
 
+app.get('/api/audits', (req, res) => {
+    const auditDir = path.join(__dirname, 'audits');
+    try {
+        if (!fs.existsSync(auditDir)) return res.json([]);
+        const files = fs.readdirSync(auditDir)
+            .filter(f => f.endsWith('.json'))
+            .map(file => {
+                const fullPath = path.join(auditDir, file);
+                const stat = fs.statSync(fullPath);
+                return {
+                    file,
+                    url: `/audits/${file}`,
+                    size: stat.size,
+                    modifiedAt: stat.mtime.toISOString(),
+                };
+            })
+            .sort((a, b) => b.modifiedAt.localeCompare(a.modifiedAt));
+        res.json(files);
+    } catch (e) {
+        res.json([]);
+    }
+});
+
 // ─── Single-account compatible routes (used by the frontend) ───
 // The frontend calls /api/start, /api/start-now, /api/stop
-// These auto-create an account from config.json if no accounts exist
+// These mirror the single-account form into accounts.json before starting.
 
 function ensureAccountFromConfig() {
-    if (manager.accounts.length === 0) {
-        const config = loadGlobalConfig();
-        if (config.userId) {
-            const acc = {
-                userId: config.userId,
-                userPwd: config.userPwd || '',
-                engName: config.engName || '',
-                examType: config.examType || 'II',
-                preferredCenters: config.preferredCenters || [],
-            };
-            if (config.userLocation) {
-                acc.lat = config.userLocation.lat;
-                acc.lng = config.userLocation.lng;
-            }
-            saveAccounts([acc]);
-        }
-    }
+    const config = loadGlobalConfig();
+    saveAccounts([accountFromConfig(config)]);
 }
 
 app.post('/api/start', async (req, res) => {
@@ -316,8 +372,8 @@ wss.on('connection', (ws) => {
     }));
 });
 
-server.listen(PORT, () => {
+server.listen(PORT, HOST, () => {
     console.log(`\n  TOPIK Bot 多账户控制面板已启动`);
-    console.log(`  打开浏览器访问: http://localhost:${PORT}`);
+    console.log(`  打开浏览器访问: http://${HOST}:${PORT}`);
     console.log(`  已加载 ${manager.accounts.length} 个账户\n`);
 });
